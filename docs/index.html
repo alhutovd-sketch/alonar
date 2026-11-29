@@ -526,8 +526,11 @@ const PETS = {
   spirit: { name: 'Дух', glyph: 'SKULL', hp: 30, hpL: 10, dmg: 10, dmgL: 2.6, range: 3, speed: 1, dur: 20, sprite: 'en_ghost', color: '#c8d8f0' },
   golem:  { name: 'Голем', glyph: 'HAMMER', hp: 60, hpL: 18, dmg: 9, dmgL: 1.9, range: 1, speed: 1, dur: 30, pierce: 30, sprite: 'en_golem', color: '#d0a060' },
 };
-const petDmg = (p) => Math.round((PETS[p.type].dmg + PETS[p.type].dmgL * p.lvl) * (1 + (p.buff || 0) / 100));
-const petMaxHp = (p) => Math.round(PETS[p.type].hp + PETS[p.type].hpL * p.lvl);
+// Health and damage are shown x10 (NUMK) so hits read as hundreds and thousands. Resources (mana, rage, energy) are not scaled.
+const NUMK = 10;
+const fmt = (n) => Math.round(n).toLocaleString('ru-RU');
+const petDmg = (p) => Math.round((PETS[p.type].dmg + PETS[p.type].dmgL * p.lvl) * (1 + (p.buff || 0) / 100) * NUMK);
+const petMaxHp = (p) => Math.round((PETS[p.type].hp + PETS[p.type].hpL * p.lvl) * NUMK);
 
 const CLASSES = {
   mage: {
@@ -1267,7 +1270,7 @@ function mk(key) { return { uid: S.uid++, key }; }
 function newGame(clsId, name, hardcore) {
   const c = CLASSES[clsId];
   S = {
-    v: 3, id: 'h' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: (name || '').trim().slice(0, 16) || CLASSES[clsId].name, cls: clsId, turn: 0, uid: 1, deaths: 0, hardcore: !!hardcore, reinc: 0, skin: 'classic',
+    v: 3, k10: 1, id: 'h' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: (name || '').trim().slice(0, 16) || CLASSES[clsId].name, cls: clsId, turn: 0, uid: 1, deaths: 0, hardcore: !!hardcore, reinc: 0, skin: 'classic',
     hero: { x: START.x, y: START.y, dir: 'back', lvl: 1, xp: 0, base: { ...c.base },
             hp: 1, res: 0, equip: {}, bags: Array.from({ length: BAGS }, () => []), shield: 0, shieldT: 0, buffs: [], dot: null,
             cds: Array(c.skills.length).fill(0), kills: 0, talents: {}, runes: {} },
@@ -1547,6 +1550,13 @@ function migrate(s) {
     s.money = s.money || 0; s.hero.x = START.x; s.hero.y = START.y;
   }
   if (s.v === 3) { s.stats = s.stats || {}; s.ach = s.ach || {}; s.prof = s.prof || { herb: 1, mine: 1 }; s.gath = s.gath || {}; s.dcd = s.dcd || {}; s.hero.runes = s.hero.runes || {}; s.reinc = s.reinc || 0; s.skin = s.skin || 'classic'; const n = CLASSES[s.cls] ? CLASSES[s.cls].skills.length : 0; s.hero.cds = s.hero.cds || []; while (s.hero.cds.length < n) s.hero.cds.push(0); }
+  if (s.v === 3 && !s.k10) {
+    s.k10 = 1; const h = s.hero, up = (o, k) => { if (o && typeof o[k] === 'number') o[k] = Math.round(o[k] * NUMK); };
+    up(h, 'hp'); up(h, 'shield'); up(h.dot, 'dmg'); (h.buffs || []).forEach((bf) => { if (bf.kind === 'regen') up(bf, 'value'); });
+    const foes = (list) => (list || []).forEach((b) => { up(b, 'hp'); up(b, 'max'); up(b.dot, 'dmg'); });
+    foes(s.boars); Object.values(s.locs || {}).forEach((l) => foes(l.boars));
+    if (s.pet) { up(s.pet, 'hp'); up(s.pet, 'max'); }
+  }
   return s.v === 3 && CLASSES[s.cls] ? s : null;
 }
 
@@ -1596,7 +1606,7 @@ function setSum(kind) {
 function attr(k) { let v = S.hero.base[k] + talentStat(k); for (const it of Object.values(S.hero.equip)) { const f = idef(it).fx; if (f && f[k]) v += f[k]; } const pct = setSum('stat:' + k); v = pct ? Math.round(v * (1 + pct / 100)) : v; return Math.round(v * reincBonus(8)); }
 function bonus(k) { return attr(k) - S.hero.base[k]; }
 const buffVal = (kind) => S.hero.buffs.filter((b) => b.kind === kind).reduce((s, b) => s + b.value, 0);
-const maxHp = () => Math.round(attr('END') * 10 * (1 + (talentGlobal('hp') + setSum('hp')) / 100));
+const maxHp = () => Math.round(attr('END') * 10 * NUMK * (1 + (talentGlobal('hp') + setSum('hp')) / 100));
 const resMax = () => cls().res === 'mana' ? attr('INT') * 16 : 100;
 const xpNext = (l) => 50 * l + 4 * l * l;
 const lvlMult = () => 1 + 0.12 * (S.hero.lvl - 1);
@@ -1858,13 +1868,13 @@ function heal(n, label) {
   n *= 1 + (talentGlobal('heal') + setSum('heal')) / 100;
   const h = S.hero, before = h.hp; h.hp = Math.min(maxHp(), h.hp + Math.max(0, Math.round(n)));
   const got = h.hp - before;
-  if (label) log(`${label}: +${got} HP.`);
-  if (got > 0) float(h.x, h.y, `+${got}`, '#86c86e');
+  if (label) log(`${label}: +${fmt(got)} HP.`);
+  if (got > 0) float(h.x, h.y, `+${fmt(got)}`, '#86c86e', { size: 24 });
   return got;
 }
 function drink(uid) {
   const it = removeItem(uid); if (!it) return; const d = idef(it);
-  if (d.heal) heal(d.heal, d.name);
+  if (d.heal) heal(d.heal * NUMK, d.name);
   if (d.use && d.use.restore) { const g = Math.round(resMax() * d.use.restore); gainRes(g); log(`${d.name}: +${g} ${resDef().gen}.`); }
   if (d.use && d.use.buff) { S.hero.buffs = S.hero.buffs.filter((b) => b.name !== d.name); S.hero.buffs.push({ ...d.use.buff, name: d.name }); log(`${d.name}: ${d.use.text}.`); }
   if (d.use && d.use.cure) { if (S.hero.dot) { S.hero.dot = null; log('Яд выведен из тела.'); } else log('Вы не отравлены.'); }
@@ -1914,7 +1924,7 @@ function upgrade(ref) {
 const boarAt = (x, y) => S.boars.find((b) => b.alive && b.x === x && b.y === y);
 function occupied(x, y) { return (S.hero.x === x && S.hero.y === y) || !!npcAt(x, y) || !!boarAt(x, y) || (S.pet && S.pet.alive && S.pet.x === x && S.pet.y === y); }
 function makeEnemy(type, x, y, lvl) {
-  const T = ETYPES[type], hp = Math.round(T.hp[0] + T.hp[1] * lvl * (1 + lvl / 120));
+  const T = ETYPES[type], hp = Math.round((T.hp[0] + T.hp[1] * lvl * (1 + lvl / 120)) * NUMK);
   return { id: S.uid++, type, x, y, hx: x, hy: y, lvl, hp, max: hp, frozen: 0, frost: 0, dot: null, alive: true, diedAt: 0 };
 }
 function spawnEnemy(initial) {
@@ -1934,7 +1944,7 @@ function spawnEnemy(initial) {
 function makeElite(e) {
   const T = ETYPES[e.type];
   e.elite = 1; e.lvl = clamp(e.lvl + 1, 1, Math.min(MAX_LVL, W.L.max + 1));
-  e.max = e.hp = Math.round((T.hp[0] + T.hp[1] * e.lvl * (1 + e.lvl / 120)) * 2.5);
+  e.max = e.hp = Math.round((T.hp[0] + T.hp[1] * e.lvl * (1 + e.lvl / 120)) * 2.5 * NUMK);
   return e;
 }
 const ename = (b) => b.type === 'champion' ? `${b.name}, ${CLASSES[b.cls].name.toLowerCase()}` : (b.guardian ? 'Страж: ' : '') + (b.elite ? ELITE_NAMES[b.type] : ETYPES[b.type].name);
@@ -2022,8 +2032,8 @@ function reactTo(b, sk, el) {
   if (iced && sk.weapon) { b.frozen = 0; b.frost = 0; say('раскол ×1.6', '#bfe8ff'); burst(b.x, b.y, '#dff4ff', 20, 2.6); return { mult: 1.6, name: 'раскол' }; }
   if (el === 'frost' && b.burning > 0) { b.burning = 0; b.blind = 3; say('пар: ослеплён', '#e8e8e8'); burst(b.x, b.y, '#e8f0f8', 16, 1.2, 900); return { mult: 1.2, name: 'пар' }; }
   if (el === 'fire' && b.dot && b.dot.color === '#9fe070') {
-    const boom = b.dot.dmg * b.dot.turns; b.dot = null; say(`взрыв яда +${boom}`, '#c8f060'); burst(b.x, b.y, '#9fe070', 26, 3.2, 700);
-    for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; float(o.x, o.y, `−${sp}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
+    const boom = b.dot.dmg * b.dot.turns; b.dot = null; say(`взрыв яда +${fmt(boom)}`, '#c8f060'); burst(b.x, b.y, '#9fe070', 26, 3.2, 700);
+    for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; dealt(sp); float(o.x, o.y, `−${fmt(sp)}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
     return { mult: 1, extra: boom, name: 'взрыв яда' };
   }
   if (el === 'holy' && UNDEAD.has(b.type)) { say('свет жжёт ×1.5', '#ffe27a'); return { mult: 1.5, name: 'свет против нежити' }; }
@@ -2044,23 +2054,24 @@ function enemyAttack(b, heavy) {
   if (heavy) { float(h.x, h.y - 0.4, 'сокрушительный удар', '#ff4a3a'); log(`${ename(b)} обрушивает сокрушительный удар!`); }
   const mult = (heavy ? 2.2 : 1) * (1 + 0.15 * pack) * (b.elite ? 1.25 : 1) * (b.elite && b.hp < b.max * 0.3 ? 1.4 : 1) * (charge ? 2 : 1) * (b.tdm || 1) * (inTier('frenzy') && b.hp < b.max * 0.5 ? 1.35 : 1);
   if (charge) log(b.type === 'champion' ? `${ename(b)} бьёт в уязвимое место!` : `${T.name} таранит с разбега!`);
-  let dmg = Math.max(1, Math.round((rint(T.dmg[0], T.dmg[1]) + T.dmg[2] * b.lvl) * mult * (1 - armor() / 100)));
+  let dmg = Math.max(1, Math.round((rint(T.dmg[0], T.dmg[1]) + T.dmg[2] * b.lvl) * NUMK * mult * (1 - armor() / 100)));
   if (h.shield > 0) {
     const a = Math.min(h.shield, dmg); h.shield -= a; dmg -= a;
-    float(h.x, h.y, `щит −${a}`, '#8fd3ff');
+    float(h.x, h.y, `щит −${fmt(a)}`, '#8fd3ff');
     if (h.shield === 0) { h.shieldT = 0; log('Щит разбит.'); }
   }
   if (dmg > 0) {
     h.hp -= dmg; animHit('hero'); SFX.play('hurt'); burst(h.x, h.y, '#d4473a', 7, 1.6); shakeScreen(Math.min(10, 3 + 14 * dmg / Math.max(1, maxHp())));
     const thorns = talentGlobal('thorns');
-    if (thorns && b.alive) { const refl = Math.round(dmg * thorns / 100); if (refl > 0) { b.hp -= refl; float(b.x, b.y, `шипы −${refl}`, '#9fe070'); if (b.hp <= 0) killEnemy(b); } }
+    if (thorns && b.alive) { const refl = Math.round(dmg * thorns / 100); if (refl > 0) { b.hp -= refl; dealt(refl); float(b.x, b.y, `шипы ${fmt(refl)}`, '#9fe070'); if (b.hp <= 0) killEnemy(b); } }
     if (T.drain && cls().res !== 'rage') { const lost = Math.round(resMax() * 0.08); gainRes(-lost); float(h.x, h.y + 0.3, `−${lost} ${resDef().short}`, resDef().canvas); }
-    log(`${ename(b)} ${b.lvl} ур. ${T.verb}: −${dmg} HP.`); float(h.x, h.y, `−${dmg}`, '#ff6b5b');
+    if (fight) fight.taken += dmg; else fight = { start: S.turn, last: S.turn, dmg: 0, hits: 0, maxHit: 0, taken: dmg };
+    log(`${ename(b)} ${b.lvl} ур. ${T.verb}: −${fmt(dmg)} HP.`); float(h.x, h.y, `−${fmt(dmg)}`, '#ff6b5b', { size: 26, pop: true });
     if (cls().res === 'rage') gainRes(Math.round(dmg * 1.5 * 100 / maxHp() * 2) + 2);
-    if (T.poison && !h.dot) { h.dot = { dmg: Math.round(2 + 1.5 * b.lvl), turns: 3 }; log('Вы отравлены.'); }
+    if (T.poison && !h.dot) { h.dot = { dmg: Math.round((2 + 1.5 * b.lvl) * NUMK), turns: 3 }; log('Вы отравлены.'); }
     if ((b.type === 'spider' || b.type === 'arachna') && !h.rooted && Math.random() < 0.25) { h.rooted = 2; float(h.x, h.y + 0.35, 'паутина', '#e8e8e8'); log('Вас опутала паутина: следующий ход не сойти с места. Атаковать и колдовать можно.'); }
-    if (inTier('venom') && !h.dot) { h.dot = { dmg: Math.round(2 + 1.2 * b.lvl), turns: 3 }; log('Вы отравлены.'); }
-    if (inTier('vampiric') && b.alive) { const g = Math.min(b.max - b.hp, Math.round(dmg * 0.4)); if (g > 0) { b.hp += g; float(b.x, b.y, `+${g}`, '#c0304a'); } }
+    if (inTier('venom') && !h.dot) { h.dot = { dmg: Math.round((2 + 1.2 * b.lvl) * NUMK), turns: 3 }; log('Вы отравлены.'); }
+    if (inTier('vampiric') && b.alive) { const g = Math.min(b.max - b.hp, Math.round(dmg * 0.4)); if (g > 0) { b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#c0304a'); } }
   }
 }
 function questFits(q, b) {
@@ -2080,7 +2091,7 @@ function killEnemy(b) {
   if (T.boss || b.elite) shakeScreen(T.boss ? 12 : 6);
   if (inTier('volatile') && !b.minion) {
     burst(b.x, b.y, '#ff7030', 22, 3, 600);
-    if (cheb(b, h) <= 1) { const boom = Math.max(1, Math.round(maxHp() * 0.06 * (1 - armor() / 200))); const hurt = Math.min(boom, h.hp - 1); if (hurt > 0) { h.hp -= hurt; float(h.x, h.y, `взрыв −${hurt}`, '#ff7030'); animHit('hero'); } }
+    if (cheb(b, h) <= 1) { const boom = Math.max(1, Math.round(maxHp() * 0.06 * (1 - armor() / 200))); const hurt = Math.min(boom, h.hp - 1); if (hurt > 0) { h.hp -= hurt; float(h.x, h.y, `взрыв −${fmt(hurt)}`, '#ff7030'); animHit('hero'); } }
   }
   SFX.play('kill');
   if (b.elite) S.stats.elites = (S.stats.elites || 0) + 1;
@@ -2203,15 +2214,15 @@ function endTurn() {
     const T = ETYPES[b.type];
     if (T.summon && cheb(b, h) <= T.aggro) { b.tick = (b.tick || 0) + 1; if (b.tick % T.summon.every === 0) summon(b, T, spawned); }
     if (b.dot && b.dot.turns > 0) {
-      b.hp -= b.dot.dmg; b.dot.turns--;
-      float(b.x, b.y, `−${b.dot.dmg}`, b.dot.color || '#c58cff');
+      b.hp -= b.dot.dmg; b.dot.turns--; dealt(b.dot.dmg);
+      float(b.x, b.y, `−${fmt(b.dot.dmg)}`, b.dot.color || '#c58cff', { size: 20 });
       if (b.hp <= 0) { killEnemy(b); continue; }
       if (!b.dot.turns) b.dot = null;
     }
     if (b.burning > 0) b.burning--;
     if (b.blind > 0) b.blind--;
     if (b.frozen > 0) { b.frozen--; continue; }
-    if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${g}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
+    if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
     const reach = b.type === 'champion' ? (RANGED_CLS.has(b.cls) ? 3 : 1) : (T.range || 1);
     let d = cheb(b, h);
     if (b.windup) { resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
@@ -2223,7 +2234,7 @@ function endTurn() {
     } else if (Math.random() < 0.3) wander(b);
   }
   if (h.dot && h.hp > 0) {
-    h.hp -= h.dot.dmg; float(h.x, h.y, `яд −${h.dot.dmg}`, '#9fe070');
+    h.hp -= h.dot.dmg; if (fight) fight.taken += h.dot.dmg; float(h.x, h.y, `яд −${fmt(h.dot.dmg)}`, '#9fe070');
     if (--h.dot.turns <= 0) { h.dot = null; log('Яд выветрился.'); }
     if (h.hp <= 0) die();
   }
@@ -2237,6 +2248,7 @@ function endTurn() {
     return (boss ? spawnBoss(b.type) : spawnEnemy(false)) || b;
   });
   const inCombat = S.boars.some((b) => b.alive && cheb(b, h) <= 4);
+  fightTick(inCombat);
   if (cls().res === 'rage') { if (!inCombat) gainRes(-3); } else gainRes(resRegen());
   if (!inCombat) h.hp = Math.min(maxHp(), h.hp + Math.max(1, Math.round(maxHp() * 0.02)));
   const regen = buffVal('regen'); if (regen) heal(regen);
@@ -2302,7 +2314,7 @@ function rollDamage(sk) {
   } else d = rint(sk.dmg[0], sk.dmg[1]) * lvlMult() + Math.floor(attr(sk.scale || 'INT') / 4);
   d = d * power(sk) * (1 + buffVal('dmg') / 100);
   const crit = Math.random() * 100 < critChance();
-  return { dmg: Math.round(crit ? d * 2 : d), crit };
+  return { dmg: Math.round((crit ? d * 2 : d) * NUMK), crit };
 }
 function hitEnemy(b, sk) {
   const sprite = fxKey(sk), T = ETYPES[b.type];
@@ -2321,7 +2333,8 @@ function hitEnemy(b, sk) {
     if (re) { dmg = Math.round(dmg * re.mult) + (re.extra || 0); S.stats.reactions = (S.stats.reactions || 0) + 1; }
     if (comboNow && comboNow.mult) dmg = Math.round(dmg * comboNow.mult);
     b.hp -= dmg;
-    float(b.x, b.y, (r.crit ? 'крит −' : '−') + dmg, r.crit ? '#f0e68c' : '#ffffff');
+    dmgFloat(b, dmg, { crit: r.crit, combo: !!(comboNow && comboNow.mult), react: !!re });
+    dealt(Math.min(dmg, Math.max(0, b.hp + dmg)), { hit: true, crit: r.crit, by: sk.name });
     if (sk.weapon && cls().res === 'rage' && sk.id === 'strike') gainRes(12);
     const ls = (sk.lifesteal || 0) + talentGlobal('lifesteal') + setSum('lifesteal'); if (ls) heal(dmg * ls / 100);
   }
@@ -2348,9 +2361,9 @@ function hitEnemy(b, sk) {
   if (sk.dot) {
     let dmg = (sk.dot[0] * lvlMult() + attr(sk.scale || 'STR') / 5) * power(sk);
     if (sk.school) dmg *= 1 + schoolCap(sk.school, 'dot') / 100;
-    b.dot = { dmg: Math.max(1, Math.round(dmg)), turns: sk.dot[1], color: sk.id === 'rend' ? '#ff6b5b' : sk.id === 'swp' ? '#c58cff' : '#9fe070' };
+    b.dot = { dmg: Math.max(1, Math.round(dmg * NUMK)), turns: sk.dot[1], color: sk.id === 'rend' ? '#ff6b5b' : sk.id === 'swp' ? '#c58cff' : '#9fe070' };
   }
-  if (comboNow && comboNow.dot && !b.dot && b.hp > 0) b.dot = { dmg: Math.max(1, Math.round((comboNow.dot[0] * lvlMult() + attr('AGI') / 5) * power(sk))), turns: comboNow.dot[1], color: '#9fe070' };
+  if (comboNow && comboNow.dot && !b.dot && b.hp > 0) b.dot = { dmg: Math.max(1, Math.round((comboNow.dot[0] * lvlMult() + attr('AGI') / 5) * power(sk) * NUMK)), turns: comboNow.dot[1], color: '#9fe070' };
 }
 function canUse(i, quiet) {
   const sk = skills()[i], h = S.hero;
@@ -2383,8 +2396,8 @@ function petTick() {
     let armorPct = (ETYPES[t.type].armor || 0);
     if (T.pierce) armorPct = Math.max(0, armorPct - T.pierce);
     dmg = Math.max(1, Math.round(dmg * (1 - armorPct / 100)));
-    t.hp -= dmg;
-    float(t.x, t.y, `питомец −${dmg}`, T.color);
+    t.hp -= dmg; dealt(dmg, { hit: true, by: T.name });
+    float(t.x, t.y, `−${fmt(dmg)}`, T.color, { size: 22, pop: true });
     if (p.bond) heal(dmg * p.bond / 100);
     if (t.hp <= 0) killEnemy(t);
   } else {
@@ -2448,6 +2461,28 @@ const COMBOS = {
   ],
 };
 let comboNow = null;
+let actionDmg = null;   // damage of the skill being used right now, for one log line
+let fight = null;       // running fight: { start, last, dmg, hits, maxHit, taken }
+function dealt(n, o = {}) {
+  n = Math.max(0, Math.round(n)); if (!n || !S) return;
+  if (!fight) fight = { start: S.turn, last: S.turn, dmg: 0, hits: 0, maxHit: 0, taken: 0 };
+  fight.dmg += n; fight.last = S.turn;
+  if (o.hit) { fight.hits++; fight.maxHit = Math.max(fight.maxHit, n); }
+  S.stats.dmgTotal = (S.stats.dmgTotal || 0) + n;
+  if (o.hit && n > (S.stats.maxHit || 0)) { S.stats.maxHit = n; S.stats.maxHitBy = o.by || ''; }
+  if (actionDmg && o.hit) { actionDmg.total += n; actionDmg.hits++; if (o.crit) actionDmg.crits++; actionDmg.max = Math.max(actionDmg.max, n); }
+}
+function fightTick(inCombat) {
+  if (!fight) return;
+  if (inCombat) { fight.last = Math.max(fight.last, S.turn - 1); return; }
+  if (S.turn - fight.last < 2) return;
+  const turns = Math.max(1, fight.last - fight.start + 1), per = Math.round(fight.dmg / turns);
+  if (fight.dmg > 0) {
+    log(`Бой окончен: нанесено ${fmt(fight.dmg)} урона за ${turns} х. (${fmt(per)} в ход), сильнейший удар ${fmt(fight.maxHit)}, получено ${fmt(fight.taken)}.`);
+    if (per > (S.stats.bestDpt || 0)) S.stats.bestDpt = per;
+  }
+  fight = null;
+}
 const skillById = (id, clsId = S.cls) => CLASSES[clsId].skills.find((x) => x.id === id);
 // The combo this skill would finish right now, if any.
 function comboFor(sk) {
@@ -2485,6 +2520,7 @@ function useSkill(i, wx, wy) {
 }
 function useSkillCore(i, wx, wy) {
   const sk = skills()[i], h = S.hero;
+  actionDmg = { total: 0, hits: 0, crits: 0, max: 0 };
   if (!canUse(i)) { targeting = null; render(); return; }
   const icon = fxKey(sk), cost = skillCost(sk);
   if (sk.target === 'enemy') {
@@ -2514,11 +2550,11 @@ function useSkillCore(i, wx, wy) {
       if (!hit.length) log(`«${sk.name}»: рядом никого.`);
     } else flash(h.x, h.y, icon);
     if (sk.restore) { const g = Math.round(resMax() * sk.restore); gainRes(g); log(`${sk.name}: +${g} ${resDef().gen}.`); float(h.x, h.y, `+${g}`, resDef().canvas); }
-    if (sk.heal) heal((rint(sk.heal[0], sk.heal[1]) * lvlMult() + Math.floor(attr(sk.scale || 'SPI') / 2)) * power(sk), sk.name);
+    if (sk.heal) heal((rint(sk.heal[0], sk.heal[1]) * lvlMult() + Math.floor(attr(sk.scale || 'SPI') / 2)) * power(sk) * NUMK, sk.name);
     if (sk.healPct) heal(maxHp() * sk.healPct, sk.name);
-    if (sk.shield) { h.shield = Math.round(sk.shield * lvlMult() * power(sk)); h.shieldT = 8; log(`${sk.name}: поглотит ${h.shield} урона.`); }
+    if (sk.shield) { h.shield = Math.round(sk.shield * lvlMult() * power(sk) * NUMK); h.shieldT = 8; log(`${sk.name}: поглотит ${fmt(h.shield)} урона.`); }
     if (sk.buff) {
-      const value = sk.buff.kind === 'regen' ? Math.round(sk.buff.value * lvlMult() * power(sk)) : sk.buff.value;
+      const value = sk.buff.kind === 'regen' ? Math.round(sk.buff.value * lvlMult() * power(sk) * NUMK) : sk.buff.value;
       h.buffs = h.buffs.filter((b) => b.name !== sk.name);
       h.buffs.push({ ...sk.buff, value, name: sk.name });
       log(`${sk.name}: ${BUFF_NAME[sk.buff.kind].toLowerCase()} ${sk.buff.kind === 'regen' ? '+' + value + ' HP за ход' : '+' + value + '%'} на ${sk.buff.turns} х.`);
@@ -2529,7 +2565,7 @@ function useSkillCore(i, wx, wy) {
     if (sk.petExplode) {
       if (S.pet) {
         const p = S.pet, T = PETS[p.type], dmg = Math.round(petDmg(p) * 3 * (comboNow && comboNow.mult || 1));
-        for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; float(b.x, b.y, `взрыв −${dmg}`, '#ff6b5b'); if (b.hp <= 0) killEnemy(b); }
+        for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; dealt(dmg, { hit: true, by: sk.name }); float(b.x, b.y, `взрыв ${fmt(dmg)}`, '#ff6b5b', { size: 28, pop: true }); if (b.hp <= 0) killEnemy(b); }
         log(`${sk.name}: ${T.name} взорвался, нанеся ${dmg} урона врагам вокруг.`); S.pet = null;
       } else log('Нет питомца.');
     }
@@ -2540,6 +2576,8 @@ function useSkillCore(i, wx, wy) {
   const cd = skillCd(sk);
   h.cds[i] = cd ? cd + 1 : 0;
   afterSkill(sk, i, cost);
+  const ad = actionDmg; actionDmg = null;
+  if (ad && ad.total) log(`${sk.name}: ${fmt(ad.total)} урона${ad.hits > 1 ? ` по ${ad.hits} целям` : ''}${ad.crits ? (ad.hits > 1 ? `, критов ${ad.crits}` : ', крит') : ''}${comboNow ? `, комбо «${comboNow.name}»` : ''}.`);
   endTurn();
 }
 function attack(b) { useSkill(0, b.x, b.y); }
@@ -2630,7 +2668,13 @@ function onCell(wx, wy) {
 }
 
 // ---------- effects ----------
-function float(x, y, text, color) { fx.push({ k: 't', x, y, text, color, t: performance.now() }); }
+function float(x, y, text, color, o = {}) { fx.push({ k: 't', x, y, text, color, t: performance.now(), size: o.size || 22, pop: !!o.pop, jx: o.pop && !reduced ? (Math.random() * 2 - 1) * 12 : 0, life: o.life || 900 }); }
+// Damage dealt by the hero: bigger for crits, combos and heavy hits; pops in, then rises.
+function dmgFloat(b, dmg, o = {}) {
+  const big = dmg >= b.max * 0.25, size = o.combo ? 36 : o.crit ? 34 : big ? 30 : 26;
+  const color = o.combo ? '#ffd24a' : o.react ? '#ffb070' : o.crit ? '#fff07a' : '#ffffff';
+  float(b.x, b.y, (o.crit ? 'КРИТ ' : '') + fmt(dmg), color, { size, pop: true, life: 1150 });
+}
 function flash(x, y, icon) { fx.push({ k: 'i', x, y, icon, t: performance.now() }); }
 
 // ---------- achievements ----------
@@ -2978,7 +3022,7 @@ function drawScene(now) {
   }
   if (hovered) {
     const [sx, sy] = sxy(hovered.x, hovered.y), T = ETYPES[hovered.type];
-    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${hovered.hp}/${hovered.max}${hovered.windup ? ' · ЗАМАХ!' : TRAITS[hovered.type] ? ' · ' + TRAITS[hovered.type] : ''}`;
+    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${fmt(hovered.hp)}/${fmt(hovered.max)}${hovered.windup ? ' · ЗАМАХ!' : TRAITS[hovered.type] ? ' · ' + TRAITS[hovered.type] : ''}`;
     ctx.font = '600 16px "PT Sans", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     const w = ctx.measureText(label).width + 12, cx = clamp(sx + TILE / 2, w / 2, cv.width - w / 2), ty = sy > 24 ? sy - 2 : sy + TILE + 22;
     ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22);
@@ -2991,7 +3035,7 @@ function drawScene(now) {
     ctx.fillStyle = '#2a2620'; ctx.fillRect(20, 30, w, 10);
     ctx.fillStyle = T.color; ctx.fillRect(20, 30, w * Math.max(0, bigBoss.hp) / bigBoss.max, 10);
     ctx.font = '600 15px "Pixelify Sans", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = '#f0e68c';
-    ctx.fillText(`${T.name} · ${bigBoss.lvl} ур. · ${bigBoss.hp}/${bigBoss.max}`, 22, 12);
+    ctx.fillText(`${T.name} · ${bigBoss.lvl} ур. · ${fmt(Math.max(0, bigBoss.hp))}/${fmt(bigBoss.max)}`, 22, 12);
   }
   for (let i = parts.length - 1; i >= 0; i--) {
     const q = parts[i], age = (now - q.t) / 1000, pr = age * 1000 / q.life;
@@ -3001,7 +3045,7 @@ function drawScene(now) {
   }
   ctx.globalAlpha = 1;
   for (let i = fx.length - 1; i >= 0; i--) {
-    const e = fx[i], age = now - e.t, life = e.k === 'i' ? 380 : 900;
+    const e = fx[i], age = now - e.t, life = e.k === 'i' ? 380 : (e.life || 900);
     if (age > life) { fx.splice(i, 1); continue; }
     const [sx, sy] = sxy(e.x, e.y), p = age / life;
     if (e.k === 'i') {
@@ -3010,10 +3054,11 @@ function drawScene(now) {
       ctx.drawImage(img, sx + (TILE - s) / 2, sy + (TILE - s) / 2, s, s); ctx.globalAlpha = 1;
     } else {
       ctx.globalAlpha = Math.min(1, 1.6 - p * 1.6);
-      ctx.font = '600 22px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const y = sy + 26 - (reduced ? 0 : p * 30);
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(e.text, sx + TILE / 2, y);
-      ctx.fillStyle = e.color; ctx.fillText(e.text, sx + TILE / 2, y); ctx.globalAlpha = 1;
+      const pop = e.pop && !reduced && age < 150 ? 1 + 0.45 * (1 - age / 150) : 1, fs = Math.round((e.size || 22) * pop);
+      ctx.font = `600 ${fs}px "Pixelify Sans", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const y = sy + 26 - (reduced ? 0 : p * (e.pop ? 44 : 30)), x = sx + TILE / 2 + (e.jx || 0);
+      ctx.lineWidth = e.pop ? 6 : 4; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineJoin = 'round'; ctx.strokeText(e.text, x, y);
+      ctx.fillStyle = e.color; ctx.fillText(e.text, x, y); ctx.globalAlpha = 1;
     }
   }
 }
@@ -3176,7 +3221,7 @@ function render() {
   const mh = maxHp(), mr = resMax(), xn = xpNext(h.lvl);
   $('hpFill').style.width = `${100 * Math.max(0, h.hp) / mh}%`;
   $('shFill').style.width = h.shield > 0 ? `${Math.min(100, 100 * h.shield / mh)}%` : '0';
-  $('hpNum').textContent = `${h.hp} / ${mh}` + (h.shield > 0 ? ` +${h.shield}` : '');
+  $('hpNum').textContent = `${fmt(h.hp)} / ${fmt(mh)}` + (h.shield > 0 ? ` +${fmt(h.shield)}` : '');
   const ico = $('resIco');
   if (c.res === 'mana') { if (!ico.querySelector('img')) ico.innerHTML = '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAsAAAAMCAMAAACDd7esAAABhGlDQ1BJQ0MgcHJvZmlsZQAAKJF9kT1Iw0AcxV9TpSIVESuIOESoTlZERRy1CkWoEGqFVh1Mrp/QpCFJcXEUXAsOfixWHVycdXVwFQTBDxBnBydFFynxf0mhRYwHx/14d+9x9w4QaiWmmm3jgKpZRiIWFVPpVTHwCgE96MMQxmRm6nOSFIfn+LqHj693EZ7lfe7P0ZXJmgzwicSzTDcs4g3i6U1L57xPHGIFOUN8Tjxq0AWJH7muuPzGOe+wwDNDRjIxTxwiFvMtrLQwKxgq8RRxOKNqlC+kXM5w3uKsliqscU/+wmBWW1nmOs1BxLCIJUgQoaCCIkqwEKFVI8VEgvajHv4Bxy+RSyFXEYwcCyhDhez4wf/gd7dmbnLCTQpGgfYX2/4YBgK7QL1q29/Htl0/AfzPwJXW9JdrwMwn6dWmFj4CureBi+umpuwBlztA/5MuG7Ij+WkKuRzwfkbflAZ6b4HONbe3xj5OH4AkdRW/AQ4OgZE8Za97vLujtbd/zzT6+wGdYnK4UWm8swAAAGBQTFRFAAAAIUW9H0GwJErCGjqkPXP/K1PUMV3pPnz/LlbcNGL5YZj/Qn7/NGH2HTmWHzmKK1HOHj6pNWT6UI3/VJD/s+P/fbL/Q4P/eK3/GDefL1nkrtz/Ml7wNWP8nMv/N2f/buTAmAAAAAF0Uk5TAEDm2GYAAAAJcEhZcwAACxMAAAsTAQCanBgAAAAHdElNRQfoAhEVJiRBlla7AAAAX0lEQVQI13WNRw6AMBADl+ymd3qo//8lQQhxwgfLsuQxwJ+SSNW1xBq9VQRtbzUDMa4WczccJ4FWM/c0uU0E0NxxY7jBUgdy8fu+schuUEMNlkgPNYcQynuRCb+/p70AA9kDrVGdAYQAAAAASUVORK5CYII=" alt="Мана">'; }
   else { ico.textContent = rd.short; ico.style.color = rd.color; }
@@ -3189,7 +3234,7 @@ function render() {
 
   const chips = [];
   if (h.shield > 0) chips.push(`<span class="chip frost">Щит ${h.shield} · ${h.shieldT} х.</span>`);
-  if (h.dot) chips.push(`<span class="chip poison">Яд −${h.dot.dmg} · ${h.dot.turns} х.</span>`);
+  if (h.dot) chips.push(`<span class="chip poison">Яд −${fmt(h.dot.dmg)} · ${h.dot.turns} х.</span>`);
   for (const b of h.buffs) chips.push(`<span class="chip buff">${esc(b.name)} · ${b.turns} х.</span>`);
   if (h.lvl >= TALENT_LVL && freePts() > 0) chips.push(`<button class="chip buff" data-open="tree">Таланты: ${freePts()}</button>`);
   const q = curQuest();
@@ -3199,6 +3244,7 @@ function render() {
   chips.unshift(`<span class="chip loc">${esc(W.L.name)} · ${W.L.min}–${W.L.max}</span>`);
   chips.unshift(`<span class="chip">${fmtMoney(S.money)}</span>`);
   if (S.streak && S.streak.n >= 2 && S.turn - S.streak.t <= 3) chips.push(`<span class="chip buff" title="Убивайте врагов не реже раза в 3 хода">серия ×${S.streak.n} · +${Math.min(10, S.streak.n - 1) * 5}% · ещё ${3 - (S.turn - S.streak.t)} х.</span>`);
+  if (fight && fight.dmg > 0) { const t = Math.max(1, S.turn - fight.start + 1); chips.unshift(`<span class="chip buff" title="Урон в текущем бою">⚔ ${fmt(fight.dmg)} · ${fmt(fight.dmg / t)}/ход · макс ${fmt(fight.maxHit)}</span>`); }
   if (h.rooted > 0) chips.push('<span class="chip" style="color:#e8e8e8">опутан паутиной</span>');
   chips.push(`<span class="chip">ход ${S.turn}</span>`);
   if (S.hardcore) chips.unshift(`<span class="chip" style="color:var(--hp);border-color:var(--hp)">хардкор</span>`);
@@ -3250,11 +3296,11 @@ function topBar(title, extra = '') { return `<div class="top"><h2>${title}</h2>$
 function itemMeta(def) {
   const bits = [];
   if (def.slot) bits.push(BODY[def.slot]);
-  if (def.dmg) bits.push(`урон ${def.dmg[0]}–${def.dmg[1]}${def.stat === 'AGI' ? ' от ловкости' : ''}`);
+  if (def.dmg) bits.push(`урон ${fmt(def.dmg[0] * NUMK)}–${fmt(def.dmg[1] * NUMK)}${def.stat === 'AGI' ? ' от ловкости' : ''}`);
   if (def.range) bits.push(`дальность ${def.range}`);
   if (def.armor) bits.push(`броня +${def.armor}`);
   if (def.fx) for (const [k, v] of Object.entries(def.fx)) bits.push(`${ATTR[k].toLowerCase()} +${v}`);
-  if (def.heal) bits.push(`лечит ${def.heal} HP`);
+  if (def.heal) bits.push(`лечит ${fmt(def.heal * NUMK)} HP`);
   if (def.use) bits.push(def.use.text);
   if (def.rune) bits.push(runeText(def.rune));
   return bits.join(' · ');
@@ -3473,8 +3519,8 @@ function renderPanel() {
     for (const [k, label] of Object.entries(ATTR)) { const b = bonus(k); html += `<span class="k">${label}</span><span class="v">${attr(k)}</span><span class="b">${b ? '+' + b : ''}</span>`; }
     html += '</div><h3>Боевые показатели</h3><div class="stats">';
     const rows = [
-      ['Здоровье', `${h.hp} / ${maxHp()}`], [resDef().name, `${h.res} / ${resMax()}`], ['Броня', `${armorPts()} ед. = −${armor()}% урона`],
-      ['Урон оружием', `${w.dmg[0] + add}–${w.dmg[1] + add}`], ['Дальность оружия', weaponRange()],
+      ['Здоровье', `${fmt(h.hp)} / ${fmt(maxHp())}`], [resDef().name, `${h.res} / ${resMax()}`], ['Броня', `${armorPts()} ед. = −${armor()}% урона`],
+      ['Урон оружием', `${fmt((w.dmg[0] + add) * NUMK)}–${fmt((w.dmg[1] + add) * NUMK)}`], ['Средний удар навыком', fmt(heroRating().hit * NUMK)], ['Всего нанесено урона', fmt(S.stats.dmgTotal || 0)], ['Сильнейший удар', S.stats.maxHit ? `${fmt(S.stats.maxHit)}${S.stats.maxHitBy ? ' (' + esc(S.stats.maxHitBy) + ')' : ''}` : '—'], ['Лучший бой, урон в ход', fmt(S.stats.bestDpt || 0)], ['Дальность оружия', weaponRange()],
       ['Сила навыков от уровня', `×${lvlMult().toFixed(2)}`],
       ['Крит', `${Math.round(critChance())}%`], ['Уклонение', `${Math.round(dodgeChance())}%`],
       [cls().res === 'rage' ? 'Ярость' : `Восст. ${resDef().gen} за ход`, cls().res === 'rage' ? 'от ударов и урона' : resRegen()],
