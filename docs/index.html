@@ -3149,7 +3149,7 @@ const TREE_PAL = {
   dungeon: { trunk: '#3a2e28', c: ['#2a3a34', '#34463e'], top: '#3e5248' },
 };
 const MODEL_COLORS = [...new Set([...Object.values(TREE_PAL).flatMap((t) => [t.trunk, ...t.c, t.top]),
-  '#dccaa0', '#8a7a62', '#a0402c', '#7c2e20', '#4e5c7a', '#3c4862', '#cdb88c', '#5a3a22', '#9ec8e8', '#7a6a5a', '#6a6a70', '#9a9aa2'])];
+  '#5a3e26', '#3e6a4a', '#f0e4c8', '#5e2418', '#2e3850', '#7a7a72', '#4a4038', '#eef4f8', '#dccaa0', '#8a7a62', '#a0402c', '#7c2e20', '#4e5c7a', '#3c4862', '#cdb88c', '#5a3a22', '#9ec8e8', '#7a6a5a', '#6a6a70', '#9a9aa2'])];
 const FOG = { null: [0.62, 0.74, 0.86], forest: [0.33, 0.45, 0.40], dry: [0.86, 0.76, 0.56], grave: [0.30, 0.31, 0.38], snow: [0.88, 0.91, 0.96], cursed: [0.30, 0.16, 0.22], dungeon: [0.05, 0.04, 0.08] };
 // ---- tiny matrix helpers (column-major, like WebGL) ----
 const m4 = {
@@ -3226,7 +3226,7 @@ function g3Ground(px, py) {
 function g3sxy(x, y) { const b = g3Project(x + 0.5, 0, y + 0.5), t = g3Project(x + 0.5, 1, y + 0.5); return [b[0] - TILE / 2, t[1]]; }
 // ---- static world mesh, rebuilt when the land changes ----
 function g3BuildMap() {
-  const key = `${W.L.id}|${W.L.theme}|${W.L.inst || ''}|${N}`; if (G3.mapKey === key && G3.map) return;
+  const key = `v2|${W.L.id}|${W.L.theme}|${W.L.inst || ''}|${N}`; if (G3.mapKey === key && G3.map) return;
   const names = ['green', 'mountains', 'forest_0', 'road_0_0', 'road_0_1', 'road_0_2', 'house_0', 'house_1', 'grave'];
   // the atlas: one 40px slot per tile texture, plus a last slot holding an 8x8 grid of flat colours for the 3D models
   const pal = MODEL_COLORS, slots = names.length + 1;
@@ -3235,13 +3235,13 @@ function g3BuildMap() {
   const uv = (n) => { const i = names.indexOf(n), e = 0.5 / atlas.width; return [i / slots + e, (i + 1) / slots - e]; };
   const cuv = (c) => { let i = pal.indexOf(c); if (i < 0) i = 0; return [(names.length * S0 + (i % 8) * 5 + 2.5) / atlas.width, (Math.floor(i / 8) * 5 + 2.5) / S0]; };
   // lit triangle: shade from a fixed sun, normal turned away from the model's centre
-  const LX = -0.42, LY = 0.78, LZ = 0.46;
+  const LX = -0.42, LY = 0.78, LZ = 0.46; let shMul = 1; const blobs = [];
   const tri = (a, b, c, col, ctr) => {
     let nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
     const mx = (a[0] + b[0] + c[0]) / 3 - ctr[0], my = (a[1] + b[1] + c[1]) / 3 - ctr[1], mz = (a[2] + b[2] + c[2]) / 3 - ctr[2];
     if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-    const sh = 0.5 + 0.55 * Math.max(0, nx * LX + ny * LY + nz * LZ); const [u, w] = cuv(col);
+    const sh = (0.5 + 0.55 * Math.max(0, nx * LX + ny * LY + nz * LZ)) * shMul; const [u, w] = cuv(col);
     v.push(...a, u, w, sh, ...b, u, w, sh, ...c, u, w, sh);
   };
   const box = (x0, y0, z0, x1, y1, z1, col) => {
@@ -3260,10 +3260,17 @@ function g3BuildMap() {
   // a fir: trunk and three stacked cones; size, lean and position vary per tile
   const tree = (x, y) => {
     const sc = 0.82 + hash(x, y, 1) * 0.38, ox = (hash(x, y, 2) - 0.5) * 0.26, oz = (hash(x, y, 3) - 0.5) * 0.26, cx = x + 0.5 + ox, cz = y + 0.5 + oz, rot = hash(x, y, 4) * 6;
-    box(cx - 0.07 * sc, 0, cz - 0.07 * sc, cx + 0.07 * sc, 0.42 * sc, cz + 0.07 * sc, tp.trunk);
-    cone(cx, cz, 0.5 * sc, 0.28 * sc, 0.98 * sc, tp.c[0], 8, rot);
-    cone(cx, cz, 0.4 * sc, 0.62 * sc, 1.26 * sc, tp.c[1], 8, rot + 0.4);
-    cone(cx, cz, 0.28 * sc, 0.94 * sc, 1.55 * sc, tp.top, 7, rot + 0.8);
+    const snowy = W.L.theme === 'snow';
+    shMul = 0.86 + hash(x, y, 6) * 0.26;                      // every fir a slightly different shade
+    box(cx - 0.11 * sc, 0, cz - 0.11 * sc, cx + 0.11 * sc, 0.08 * sc, cz + 0.11 * sc, tp.trunk);   // root flare
+    box(cx - 0.065 * sc, 0, cz - 0.065 * sc, cx + 0.065 * sc, 0.44 * sc, cz + 0.065 * sc, tp.trunk);
+    const tiers = [[0.54, 0.24, 0.8], [0.46, 0.48, 1.04], [0.37, 0.72, 1.28], [0.25, 0.98, 1.6]];
+    tiers.forEach(([r, a, b], i) => {
+      const col = i === 3 ? tp.top : tp.c[i % 2], j = 1 + (hash(x, y, 10 + i) - 0.5) * 0.12;
+      cone(cx, cz, r * sc * j, a * sc, b * sc, col, 10, rot + i * 0.37);
+      if (snowy && i < 3) cone(cx, cz, r * sc * j * 0.52, (b - 0.16) * sc, (b + 0.02) * sc, '#eef4f8', 10, rot + i * 0.37);
+    });
+    shMul = 1; blobs.push([cx + 0.12, cz + 0.08, 0.62 * sc]);
   };
   // a cottage: walls, gable roof with eaves, door, windows and a chimney; the inn has a slate roof
   const house = (x, y, inn) => {
@@ -3275,10 +3282,23 @@ function g3BuildMap() {
     tri([L, h, B], [R, h, B], [R, ridge, cz], roofD, c); tri([L, h, B], [R, ridge, cz], [L, ridge, cz], roofD, c);
     tri([cx - w, h, cz + d], [cx - w, h, cz - d], [cx - w, ridge - 0.02, cz], '#cdb88c', c); tri([cx + w, h, cz + d], [cx + w, h, cz - d], [cx + w, ridge - 0.02, cz], '#cdb88c', c);
     box(cx - 0.08, 0, cz + d, cx + 0.08, 0.32, cz + d + 0.015, '#5a3a22');
-    for (const wx of [-0.26, 0.26]) box(cx + wx - 0.07, 0.3, cz + d, cx + wx + 0.07, 0.44, cz + d + 0.012, '#9ec8e8');
+    for (const wx of [-0.26, 0.26]) box(cx + wx - 0.07, 0.3, cz + d, cx + wx + 0.07, 0.44, cz + d + 0.014, '#9ec8e8');
     box(cx + 0.18, h + 0.12, cz - 0.12, cx + 0.3, ridge + 0.12, cz - 0.02, '#7a6a5a');
+    box(cx + 0.165, ridge + 0.12, cz - 0.135, cx + 0.315, ridge + 0.16, cz - 0.005, '#4a4038');            // chimney cap
+    const tb = '#5a3e26', e = 0.012;
+    for (const [px, pz] of [[cx - w, cz - d], [cx + w, cz - d], [cx - w, cz + d], [cx + w, cz + d]]) box(px - 0.03, 0.06, pz - 0.03, px + 0.03, h, pz + 0.03, tb);   // corner posts
+    box(cx - w - e, h * 0.55, cz + d, cx + w + e, h * 0.55 + 0.035, cz + d + e, tb); box(cx - w - e, h * 0.55, cz - d - e, cx + w + e, h * 0.55 + 0.035, cz - d, tb);   // beam band
+    box(cx - w - e, h - 0.035, cz + d, cx + w + e, h, cz + d + e, tb);
+    box(L, ridge - 0.01, cz - 0.035, R, ridge + 0.035, cz + 0.035, inn ? '#2e3850' : '#5e2418');                 // ridge cap
+    box(cx - 0.11, 0, cz + d, cx + 0.11, 0.36, cz + d + 0.01, '#f0e4c8');                                     // door frame
+    box(cx - 0.12, 0, cz + d, cx + 0.12, 0.05, cz + d + 0.09, '#7a7a72');                                       // step
+    for (const wx of [-0.26, 0.26]) {
+      box(cx + wx - 0.09, 0.28, cz + d, cx + wx + 0.09, 0.46, cz + d + 0.008, '#f0e4c8');                     // window frame
+      box(cx + wx - 0.13, 0.28, cz + d, cx + wx - 0.09, 0.46, cz + d + 0.016, '#3e6a4a'); box(cx + wx + 0.09, 0.28, cz + d, cx + wx + 0.13, 0.46, cz + d + 0.016, '#3e6a4a');   // shutters
+    }
+    blobs.push([cx + 0.1, cz + 0.08, 0.78]);
   };
-  const grave = (x, y) => { const cx = x + 0.5 + (hash(x, y, 5) - 0.5) * 0.2, cz = y + 0.5; box(cx - 0.2, 0, cz - 0.1, cx + 0.2, 0.06, cz + 0.12, '#6a6a70'); box(cx - 0.12, 0.06, cz - 0.04, cx + 0.12, 0.42, cz + 0.04, '#9a9aa2'); box(cx - 0.04, 0.42, cz - 0.04, cx + 0.04, 0.5, cz + 0.04, '#9a9aa2'); };
+  const grave = (x, y) => { const cx = x + 0.5 + (hash(x, y, 5) - 0.5) * 0.2, cz = y + 0.5; box(cx - 0.2, 0, cz - 0.1, cx + 0.2, 0.06, cz + 0.12, '#6a6a70'); box(cx - 0.12, 0.06, cz - 0.04, cx + 0.12, 0.42, cz + 0.04, '#9a9aa2'); box(cx - 0.04, 0.42, cz - 0.04, cx + 0.04, 0.5, cz + 0.04, '#9a9aa2'); blobs.push([cx + 0.05, cz + 0.04, 0.32]); };
   const v = []; const quad = (a, b, c, d, n, s, flipV) => { const [u0, u1] = uv(n), t0 = flipV ? 1 : 0.004, t1 = flipV ? 0.004 : 1;
     v.push(...a, u0, t0, s, ...b, u1, t0, s, ...c, u1, t1, s, ...a, u0, t0, s, ...c, u1, t1, s, ...d, u0, t1, s); };
   const flat = (x, z, n, y = 0) => quad([x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1], n, 1);
@@ -3307,6 +3327,10 @@ function g3BuildMap() {
   const gl = G3.gl; if (G3.map) gl.deleteBuffer(G3.map.buf);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
   G3.map = { buf, n: v.length / 6, tex: g3Tex(atlas) }; G3.mapKey = key; G3.ups = ups;
+  const bv = []; for (const [bx, bz, r] of blobs) { const y = 0.006; bv.push(bx - r, y, bz - r, 0, 0, 1, bx + r, y, bz - r, 1, 0, 1, bx + r, y, bz + r, 1, 1, 1, bx - r, y, bz - r, 0, 0, 1, bx + r, y, bz + r, 1, 1, 1, bx - r, y, bz + r, 0, 1, 1); }
+  if (G3.blob) gl.deleteBuffer(G3.blob.buf);
+  const bb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bv), gl.STATIC_DRAW);
+  G3.blob = { buf: bb, n: bv.length / 6, tex: g3Tex(cached('blob', 64, 64, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(0.6, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); })) };
 }
 function g3Attribs() { const gl = G3.gl, L = G3.loc; gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(L.uv); gl.vertexAttribPointer(L.uv, 2, gl.FLOAT, false, 24, 12); gl.enableVertexAttribArray(L.sh); gl.vertexAttribPointer(L.sh, 1, gl.FLOAT, false, 24, 20); }
 // Billboard recorded by the scene: img standing at world (x, z), w x h tiles, lifted by `lift`.
@@ -3336,6 +3360,7 @@ function g3Render() {
   const q = (a, b, c, d, s = 1) => [...a, 0, 0, s, ...b, 1, 0, s, ...c, 1, 1, s, ...a, 0, 0, s, ...c, 1, 1, s, ...d, 0, 1, s];
   // ground decals: no depth writes, drawn just above the ground
   gl.depthMask(false); gl.uniform1f(L.cut, 0.01);
+  if (G3.blob && G3.blob.n) { gl.uniform4f(L.tint, 1, 1, 1, 1); gl.bindTexture(gl.TEXTURE_2D, G3.blob.tex); gl.bindBuffer(gl.ARRAY_BUFFER, G3.blob.buf); g3Attribs(); gl.drawArrays(gl.TRIANGLES, 0, G3.blob.n); gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs(); }
   for (const g of G3.ground) { gl.bindTexture(gl.TEXTURE_2D, g.img ? g3Tex(g.img) : G3.white); gl.uniform4f(L.tint, ...g.col); const y = 0.012;
     draw(q([g.x - g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z + g.d / 2], [g.x - g.w / 2, y, g.z + g.d / 2])); }
   // characters: opaque pixels write depth, soft ones (auras, ghosts, fading) blend after
@@ -3369,18 +3394,36 @@ function g3Voxel(img) {
   const W0 = img.width, H0 = img.height, c = document.createElement('canvas'); c.width = W0; c.height = H0;
   const x = c.getContext('2d'); x.drawImage(img, 0, 0); const px = x.getImageData(0, 0, W0, H0).data;
   const on = (i, j) => i >= 0 && j >= 0 && i < W0 && j < H0 && px[(j * W0 + i) * 4 + 3] >= 128;
-  const T = 2, v = [], hw = W0 / 2;
-  const quad = (a, b, cc, d, u0, v0, u1, v1, sh) => v.push(...a, u0, v0, sh, ...b, u1, v0, sh, ...cc, u1, v1, sh, ...a, u0, v0, sh, ...cc, u1, v1, sh, ...d, u0, v1, sh);
-  // front and back: the whole sprite, transparent pixels are discarded by the shader
-  quad([-hw, H0, T], [hw, H0, T], [hw, 0, T], [-hw, 0, T], 0, 0, 1, 1, 1);
-  quad([hw, H0, -T], [-hw, H0, -T], [-hw, 0, -T], [hw, 0, -T], 1, 0, 0, 1, 0.62);
-  for (let j = 0; j < H0; j++) for (let i = 0; i < W0; i++) {
-    if (!on(i, j)) continue;
-    const x0 = i - hw, x1 = x0 + 1, y1 = H0 - j, y0 = y1 - 1, u = (i + 0.5) / W0, w = (j + 0.5) / H0;
-    if (!on(i - 1, j)) quad([x0, y1, -T], [x0, y1, T], [x0, y0, T], [x0, y0, -T], u, w, u, w, 0.74);
-    if (!on(i + 1, j)) quad([x1, y1, T], [x1, y1, -T], [x1, y0, -T], [x1, y0, T], u, w, u, w, 0.74);
-    if (!on(i, j - 1)) quad([x0, y1, -T], [x1, y1, -T], [x1, y1, T], [x0, y1, T], u, w, u, w, 1.08);
-    if (!on(i, j + 1)) quad([x0, y0, T], [x1, y0, T], [x1, y0, -T], [x0, y0, -T], u, w, u, w, 0.5);
+  // distance of each opaque pixel to the outline: the middle of the figure is thicker than its rim, so bodies look round
+  const dist = new Int16Array(W0 * H0); const q = [];
+  for (let j = 0; j < H0; j++) for (let i = 0; i < W0; i++) { if (!on(i, j)) continue; const edge = !on(i - 1, j) || !on(i + 1, j) || !on(i, j - 1) || !on(i, j + 1); if (edge) { dist[j * W0 + i] = 1; q.push(i, j); } }
+  for (let k = 0; k < q.length; k += 2) { const i = q[k], j = q[k + 1], d = dist[j * W0 + i];
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + a, nj = j + b; if (on(ni, nj) && !dist[nj * W0 + ni]) { dist[nj * W0 + ni] = d + 1; q.push(ni, nj); } } }
+  const DEP = [0, 1.1, 1.9, 2.6, 3.1, 3.5, 3.8];
+  const T = (i, j) => on(i, j) ? DEP[Math.min(6, dist[j * W0 + i])] : 0;
+  const v = [], hw = W0 / 2, grad = (y) => 0.84 + 0.2 * (y / H0);
+  const quad = (a, b, cc, d, u0, v0, u1, v1, sh) => v.push(...a, u0, v0, sh * grad(a[1]), ...b, u1, v0, sh * grad(b[1]), ...cc, u1, v1, sh * grad(cc[1]), ...a, u0, v0, sh * grad(a[1]), ...cc, u1, v1, sh * grad(cc[1]), ...d, u0, v1, sh * grad(d[1]));
+  for (let j = 0; j < H0; j++) {
+    // front and back as runs of pixels with the same depth, textured with the sprite itself
+    let i = 0;
+    while (i < W0) {
+      if (!on(i, j)) { i++; continue; }
+      const t = T(i, j); let k = i + 1; while (k < W0 && on(k, j) && T(k, j) === t) k++;
+      const x0 = i - hw, x1 = k - hw, y1 = H0 - j, y0 = y1 - 1, u0 = i / W0, u1 = k / W0, v0 = j / H0, v1 = (j + 1) / H0;
+      quad([x0, y1, t], [x1, y1, t], [x1, y0, t], [x0, y0, t], u0, v0, u1, v1, 1);
+      quad([x1, y1, -t], [x0, y1, -t], [x0, y0, -t], [x1, y0, -t], u1, v0, u0, v1, 0.6);
+      i = k;
+    }
+    // side faces wherever a neighbour is thinner (or empty): steps on both front and back
+    for (let i2 = 0; i2 < W0; i2++) {
+      if (!on(i2, j)) continue;
+      const t = T(i2, j), x0 = i2 - hw, x1 = x0 + 1, y1 = H0 - j, y0 = y1 - 1, u = (i2 + 0.5) / W0, w = (j + 0.5) / H0;
+      const side = (nt, f) => { if (nt >= t) return; if (nt === 0) f(-t, t); else { f(nt, t); f(-t, -nt); } };
+      side(T(i2 - 1, j), (a, b) => quad([x0, y1, a], [x0, y1, b], [x0, y0, b], [x0, y0, a], u, w, u, w, 0.72));
+      side(T(i2 + 1, j), (a, b) => quad([x1, y1, b], [x1, y1, a], [x1, y0, a], [x1, y0, b], u, w, u, w, 0.72));
+      side(T(i2, j - 1), (a, b) => quad([x0, y1, a], [x1, y1, a], [x1, y1, b], [x0, y1, b], u, w, u, w, 1.1));
+      side(T(i2, j + 1), (a, b) => quad([x0, y0, b], [x1, y0, b], [x1, y0, a], [x0, y0, a], u, w, u, w, 0.5));
+    }
   }
   const gl = G3.gl, buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
   m = { buf, n: v.length / 6, W0, H0 }; voxCache.set(img, m);
