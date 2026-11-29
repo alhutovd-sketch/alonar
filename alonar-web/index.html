@@ -89,6 +89,9 @@ button.chip { background: none; cursor: pointer; }
 .skillinfo .cost { font-family: var(--f-mono); }
 
 .stage { position: relative; border: 1px solid var(--khaki-dim); background: #000; aspect-ratio: 1; width: min(100%, max(320px, calc(100dvh - 330px))); max-width: 100%; margin-inline: auto; }
+.camctl { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 4px; }
+.camctl button { font: 600 18px/1 var(--f-mono); width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(240,230,140,.4); background: rgba(20,19,15,.7); color: var(--khaki); cursor: pointer; }
+.camctl button:hover { background: rgba(60,56,44,.85); }
 #field3d { position: absolute; inset: 0; width: 100%; height: 100%; display: none; image-rendering: pixelated; }
 #field { position: relative; z-index: 1; display: block; width: 100%; height: 100%; image-rendering: auto; touch-action: manipulation; cursor: pointer; }
 .panel { position: absolute; z-index: 3; inset: 0; background: var(--panel); overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -331,6 +334,7 @@ details.help summary { border-radius: var(--r-s); }
     <summary>Управление</summary>
     <ul>
       <li>Обычные враги не нападают первыми: они бродят, пока вы их не ударите. Боссы и мини-боссы атакуют, как только вы зайдёте в их радиус, а в подземельях и на арене враги нападают сразу.</li>
+      <li>3D-вид: тяните по полю мышью или пальцем, чтобы повернуть камеру; колесо мыши приближает. Кнопки ⟲ ⟳ на поле и клавиши <kbd>[</kbd> <kbd>]</kbd> поворачивают на 45°, ⌂ возвращает камеру. Стрелки ходят относительно камеры: «вверх» — всегда от неё.</li>
       <li>Автоприцел: враг, которого вы бьёте или на которого нажали, отмечен красным кольцом. Навыки по нажатию сразу летят в него, а если его нет рядом — в ближайшего врага, который с вами дерётся. <kbd>Tab</kbd> переключает цель, <kbd>Esc</kbd> сбрасывает.</li>
       <li>Игра идёт в реальном времени: враги двигаются и бьют сами, пока открыто окно — мир стоит. Удерживайте стрелку или <kbd>WASD</kbd>, чтобы идти; нажмите на врага, чтобы подойти и атаковать его, пока он жив. Перезарядки навыков указаны в секундах.</li>
       <li>Тап по клетке: идти туда. Тап по врагу: подойти и атаковать оружием. Наведите на врага, чтобы увидеть имя и уровень. Тап по себе: пропустить ход.</li>
@@ -2454,7 +2458,7 @@ function rtPump(now) {
   else nextTick = now + TICK;
   if (!S || panel || !heroCanAct()) return;
   if (pendingAct) { const a = pendingAct; pendingAct = null; a(); return; }
-  if (held.size && !walk) { const k = [...held].pop(); if (KEYS[k]) tryStep(...KEYS[k]); }
+  if (held.size && !walk) { const k = [...held].pop(); if (KEYS[k]) tryStep(...viewMove(...KEYS[k])); }
 }
 // What used to end the hero's turn: the world no longer waits for it, so only the screen and the save are refreshed.
 function endTurn() { if (!S) return; explore(); checkAch(); saveSoon(); render(); }
@@ -3119,7 +3123,7 @@ function drawTile(img, sx, sy) { spr(img, sx, sy, TILE, TILE); }
 // houses and graves, and every character as a camera-facing billboard with a ground shadow. The 2D canvas stays on top
 // (transparent) for bars, numbers, labels, particles and weather, placed through the same 3D projection.
 const G3 = { on: false, ok: false, gl: null, cv: null, prog: null, loc: {}, buf: null, white: null, texCache: new Map(), map: null, mapKey: '',
-  vp: null, inv: null, eye: [0, 0, 0], W: 720, H: 720, bills: [], soft: [], ground: [], pick: [], fog: [0.62, 0.74, 0.86] };
+  vp: null, inv: null, eye: [0, 0, 0], W: 720, H: 720, yaw: 0, yawT: 0, zoom: 1, right: [1, 0, 0], fwd: [0, 0, -1], ups: [], bills: [], soft: [], ground: [], pick: [], fog: [0.62, 0.74, 0.86] };
 const FOG = { null: [0.62, 0.74, 0.86], forest: [0.33, 0.45, 0.40], dry: [0.86, 0.76, 0.56], grave: [0.30, 0.31, 0.38], snow: [0.88, 0.91, 0.96], cursed: [0.30, 0.16, 0.22], dungeon: [0.05, 0.04, 0.08] };
 // ---- tiny matrix helpers (column-major, like WebGL) ----
 const m4 = {
@@ -3177,8 +3181,11 @@ function g3Tex(img) {
 }
 // Camera: from above and behind the hero, gliding with it.
 function g3Camera(cx, cz) {
-  G3.eye = [cx, 7.2, cz + 6.4];
-  const P = m4.persp(48 * Math.PI / 180, G3.W / G3.H, 0.5, 40), V = m4.look(G3.eye, [cx, 0, cz - 0.6], [0, 1, 0]);
+  // ease the yaw toward its target (keys and buttons turn in 45° steps; dragging sets both)
+  let dy = G3.yawT - G3.yaw; G3.yaw += reduced ? dy : dy * 0.18; if (Math.abs(dy) < 0.002) G3.yaw = G3.yawT;
+  const sy = Math.sin(G3.yaw), cy = Math.cos(G3.yaw), z = G3.zoom, d = 6.4 * z, hh = 7.2 * z, la = 0.6;
+  G3.eye = [cx + sy * d, hh, cz + cy * d]; G3.right = [cy, 0, -sy]; G3.fwd = [-sy, 0, -cy];
+  const P = m4.persp(48 * Math.PI / 180, G3.W / G3.H, 0.5, 40 + 10 * z), V = m4.look(G3.eye, [cx - sy * la, 0, cz - cy * la], [0, 1, 0]);
   G3.vp = m4.mul(P, V); G3.inv = m4.inv(G3.vp);
 }
 function g3Project(x, y, z) { const c = m4.xf(G3.vp, x, y, z); const w = c[3] || 1e-6; return [(c[0] / w * 0.5 + 0.5) * G3.W, (1 - (c[1] / w * 0.5 + 0.5)) * G3.H, w]; }
@@ -3200,7 +3207,7 @@ function g3BuildMap() {
   const v = []; const quad = (a, b, c, d, n, s, flipV) => { const [u0, u1] = uv(n), t0 = flipV ? 1 : 0.004, t1 = flipV ? 0.004 : 1;
     v.push(...a, u0, t0, s, ...b, u1, t0, s, ...c, u1, t1, s, ...a, u0, t0, s, ...c, u1, t1, s, ...d, u0, t1, s); };
   const flat = (x, z, n, y = 0) => quad([x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1], n, 1);
-  const up = (cx, z, w, hgt, n, s = 1) => quad([cx - w / 2, hgt, z], [cx + w / 2, hgt, z], [cx + w / 2, 0, z], [cx - w / 2, 0, z], n, s);
+  const ups = []; const up = (cx, z, w, hgt, n) => { const [u0, u1] = uv(n); ups.push({ x: cx, z, w, h: hgt, u0, u1 }); };
   const isMt = (x, y) => !inb(x, y) || MAP[y][x] === MT;
   const H = 0.95, mtH = (x, y) => H + (((x * 7 + y * 13) & 3) * 0.08) + (inb(x, y) ? 0 : 0.35);
   for (let y = -6; y < N + 6; y++) for (let x = -6; x < N + 6; x++) {
@@ -3209,7 +3216,8 @@ function g3BuildMap() {
       quad([x, hh, y], [x + 1, hh, y], [x + 1, hh, y + 1], [x, hh, y + 1], 'mountains', 1);
       // side faces wherever the neighbour is lower (ground or a shorter block), from its height up to ours
       const side = (nx, ny) => isMt(nx, ny) ? mtH(nx, ny) : 0;
-      const bs = side(x, y + 1), bw = side(x - 1, y), be = side(x + 1, y);
+      const bs = side(x, y + 1), bw = side(x - 1, y), be = side(x + 1, y), bn = side(x, y - 1);
+      if (bn < hh) quad([x + 1, hh, y], [x, hh, y], [x, bn, y], [x + 1, bn, y], 'mountains', 0.5);
       if (bs < hh) quad([x, hh, y + 1], [x + 1, hh, y + 1], [x + 1, bs, y + 1], [x, bs, y + 1], 'mountains', 0.72);
       if (bw < hh) quad([x, hh, y], [x, hh, y + 1], [x, bw, y + 1], [x, bw, y], 'mountains', 0.58);
       if (be < hh) quad([x + 1, hh, y + 1], [x + 1, hh, y], [x + 1, be, y], [x + 1, be, y + 1], 'mountains', 0.58);
@@ -3223,11 +3231,11 @@ function g3BuildMap() {
   }
   const gl = G3.gl; if (G3.map) gl.deleteBuffer(G3.map.buf);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-  G3.map = { buf, n: v.length / 6, tex: g3Tex(atlas) }; G3.mapKey = key;
+  G3.map = { buf, n: v.length / 6, tex: g3Tex(atlas) }; G3.mapKey = key; G3.ups = ups;
 }
 function g3Attribs() { const gl = G3.gl, L = G3.loc; gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(L.uv); gl.vertexAttribPointer(L.uv, 2, gl.FLOAT, false, 24, 12); gl.enableVertexAttribArray(L.sh); gl.vertexAttribPointer(L.sh, 1, gl.FLOAT, false, 24, 20); }
 // Billboard recorded by the scene: img standing at world (x, z), w x h tiles, lifted by `lift`.
-function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
+function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, ox: o.ox || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
 // Flat quad on the ground (shadows, rings, highlights): img or a colour.
 function g3Flat(x, z, w, d, o = {}) { G3.ground.push({ x, z, w, d, img: o.img || null, col: o.col || [1, 1, 1, 1] }); }
 function g3Render() {
@@ -3239,6 +3247,14 @@ function g3Render() {
   // world
   gl.depthMask(true); gl.uniform4f(L.tint, 1, 1, 1, 1); gl.uniform4f(L.flash, 1, 1, 1, 0); gl.uniform1f(L.cut, 0.5);
   gl.bindTexture(gl.TEXTURE_2D, G3.map.tex); gl.bindBuffer(gl.ARRAY_BUFFER, G3.map.buf); g3Attribs(); gl.drawArrays(gl.TRIANGLES, 0, G3.map.n);
+  // trees, houses and graves: one batch of quads turned toward the camera, only near the view
+  { const r = G3.right, cx = G3.eye[0] + G3.fwd[0] * 6, cz = G3.eye[2] + G3.fwd[2] * 6, uv = [];
+    for (const u of G3.ups) {
+      if (Math.abs(u.x - cx) > 14 || Math.abs(u.z - cz) > 14) continue;
+      const ax = u.x - r[0] * u.w / 2, az = u.z - r[2] * u.w / 2, bx = u.x + r[0] * u.w / 2, bz = u.z + r[2] * u.w / 2;
+      uv.push(ax, u.h, az, u.u0, 0.004, 1, bx, u.h, bz, u.u1, 0.004, 1, bx, 0, bz, u.u1, 1, 1, ax, u.h, az, u.u0, 0.004, 1, bx, 0, bz, u.u1, 1, 1, ax, 0, az, u.u0, 1, 1);
+    }
+    if (uv.length) { gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs(); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, uv.length / 6); } }
   // dynamic quads share one small buffer
   gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs();
   const draw = (verts) => { gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 6); };
@@ -3248,14 +3264,15 @@ function g3Render() {
   for (const g of G3.ground) { gl.bindTexture(gl.TEXTURE_2D, g.img ? g3Tex(g.img) : G3.white); gl.uniform4f(L.tint, ...g.col); const y = 0.012;
     draw(q([g.x - g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z + g.d / 2], [g.x - g.w / 2, y, g.z + g.d / 2])); }
   // characters: opaque pixels write depth, soft ones (auras, ghosts, fading) blend after
-  const bills = G3.bills.slice().sort((a, b) => a.z - b.z);
+  const r = G3.right, f = G3.fwd, depth = (b) => (b.x - G3.eye[0]) * f[0] + (b.z - G3.eye[2]) * f[2];
+  const bills = G3.bills.slice().sort((a, b) => depth(b) - depth(a));
   for (const pass of [0, 1]) {
     gl.depthMask(pass === 0); gl.uniform1f(L.cut, pass === 0 ? 0.5 : 0.02);
     for (const b of bills) {
       const soft = b.soft || b.alpha < 0.99; if ((pass === 0) === soft) continue;
       gl.bindTexture(gl.TEXTURE_2D, g3Tex(b.img)); gl.uniform4f(L.tint, 1, 1, 1, b.alpha); gl.uniform4f(L.flash, ...b.fcol, Math.min(1, b.flash));
-      const y0 = b.lift, y1 = b.lift + b.h, x0 = b.x - b.w / 2, x1 = b.x + b.w / 2;
-      draw(q([x0, y1, b.z], [x1, y1, b.z], [x1, y0, b.z], [x0, y0, b.z]));
+      const y0 = b.lift, y1 = b.lift + b.h, mx = b.x + r[0] * b.ox, mz = b.z + r[2] * b.ox, hx = r[0] * b.w / 2, hz = r[2] * b.w / 2;
+      draw(q([mx - hx, y1, mz - hz], [mx + hx, y1, mz + hz], [mx + hx, y0, mz + hz], [mx - hx, y0, mz - hz]));
     }
   }
   gl.depthMask(true); gl.uniform4f(L.flash, 1, 1, 1, 0);
@@ -3265,11 +3282,33 @@ function g3Render() {
 let B3 = null;
 function spr(img, x, y, w, h) {
   if (!B3) { ctx.drawImage(img, x, y, w, h); return; }
-  g3Bill(img, B3.x + (x + w / 2 - TILE / 2) / TILE, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft });
+  g3Bill(img, B3.x, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { ox: (x + w / 2 - TILE / 2) / TILE, alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft });
+}
+function g3Turn(dir) { G3.yawT = Math.round((G3.yawT + dir * Math.PI / 4) / (Math.PI / 4)) * (Math.PI / 4); }
+let g3Drag = null, g3Dragged = false;
+function g3Controls() {
+  const cvs = $('field');
+  const down = (x) => { if (G3.on && S && !panel) { g3Drag = { x, yaw: G3.yawT }; g3Dragged = false; } };
+  const move = (x) => { if (!g3Drag) return; const dx = x - g3Drag.x; if (Math.abs(dx) > 8) g3Dragged = true; if (g3Dragged) { G3.yawT = g3Drag.yaw - dx * 0.008; G3.yaw = G3.yawT; } };
+  const up = () => { g3Drag = null; setTimeout(() => { g3Dragged = false; }, 0); };
+  cvs.addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) down(e.clientX); });
+  addEventListener('mousemove', (e) => move(e.clientX)); addEventListener('mouseup', up);
+  cvs.addEventListener('touchstart', (e) => { if (e.touches.length === 1) down(e.touches[0].clientX); }, { passive: true });
+  cvs.addEventListener('touchmove', (e) => { if (e.touches.length === 1) move(e.touches[0].clientX); }, { passive: true });
+  cvs.addEventListener('touchend', up);
+  cvs.addEventListener('contextmenu', (e) => { if (G3.on) e.preventDefault(); });
+  cvs.addEventListener('wheel', (e) => { if (!G3.on || !S) return; e.preventDefault(); G3.zoom = clamp(G3.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.65, 1.6); }, { passive: false });
+  // a click that ended a drag is not a move order
+  cvs.addEventListener('click', (e) => { if (g3Dragged) { e.stopImmediatePropagation(); g3Dragged = false; } }, true);
+  const bar = document.createElement('div'); bar.className = 'camctl'; bar.id = 'camctl';
+  bar.innerHTML = '<button type="button" data-t="-1" aria-label="Повернуть камеру влево">⟲</button><button type="button" data-t="0" aria-label="Камера по умолчанию">⌂</button><button type="button" data-t="1" aria-label="Повернуть камеру вправо">⟳</button>';
+  bar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const t = Number(b.dataset.t); if (t) g3Turn(t); else { G3.yawT = 0; G3.zoom = 1; } });
+  cvs.parentNode.appendChild(bar);
 }
 function g3SetMode(on) {
   if (on && !G3.ok) { let ok = false; try { ok = g3Init(); } catch (e) { ok = false; } if (!ok) { if (G3.cv) G3.cv.remove(); Object.assign(G3, { cv: null, gl: null, ok: false }); on = false; } }
   G3.on = !!on; if (G3.cv) G3.cv.style.display = G3.on && S ? 'block' : 'none';
+  if (G3.on && !$('camctl')) g3Controls(); const cc = $('camctl'); if (cc) cc.hidden = !G3.on;
   OPTS.view3d = G3.on; saveOpts(); const b = $('v3Btn'); if (b) b.setAttribute('aria-pressed', String(G3.on));
 }
 
@@ -3300,8 +3339,21 @@ const silhouette = (img, color) => cached('sil|' + color + '|' + (img.__id || (i
 const tileImg = (name) => (W.L.theme && sprites[`${name}~${W.L.theme}`]) || sprites[name];
 function enemyDir(b) {
   const dx = Math.sign(S.hero.x - b.x), dy = Math.sign(S.hero.y - b.y);
-  if (Math.abs(S.hero.x - b.x) > Math.abs(S.hero.y - b.y)) return dx > 0 ? 'right' : 'left';
-  return dy < 0 ? 'forward' : 'back';
+  const d = Math.abs(S.hero.x - b.x) > Math.abs(S.hero.y - b.y) ? (dx > 0 ? 'right' : 'left') : (dy < 0 ? 'forward' : 'back');
+  return B3 ? viewDir(d) : d;
+}
+// A world facing ('back' = north, 'forward' = south...) as the camera sees it, so a sprite turns its right side to the camera.
+function viewDir(d) {
+  if (!G3.on) return d;
+  const v = { back: [0, -1], forward: [0, 1], left: [-1, 0], right: [1, 0] }[d] || [0, 1], r = G3.right, f = G3.fwd;
+  const sr = v[0] * r[0] + v[1] * r[2], su = v[0] * f[0] + v[1] * f[2];
+  return Math.abs(sr) > Math.abs(su) ? (sr > 0 ? 'right' : 'left') : (su > 0 ? 'back' : 'forward');
+}
+// Movement keys follow the camera: "up" always walks away from it. Snaps to the nearest of 8 directions.
+function viewMove(kx, ky) {
+  if (!G3.on || !G3.yaw) return [kx, ky];
+  const c = Math.cos(G3.yawT), s = Math.sin(G3.yawT), x = kx * c + ky * s, z = -kx * s + ky * c, a = Math.atan2(z, x), k = Math.round(a / (Math.PI / 4));
+  return [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))];
 }
 // Light animation. Positions glide toward their tile, attackers lunge, the hit target flashes,
 // the dead fade out and everyone breathes a little. All of it is off under prefers-reduced-motion.
@@ -3511,7 +3563,7 @@ function drawScene(now) {
   const [hlx, hly] = lungeOff('hero');
   const hlift = bob(0) + stepBob('hero', h.x, h.y);
   let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + hlift;
-  const hflash = flashing('hero'), heroImg = heroSprite(h.dir);
+  const hflash = flashing('hero'), heroImg = heroSprite(D3 ? viewDir(h.dir) : h.dir);
   if (D3) {
     g3Flat(hp0.x + 0.5 + hlx / TILE, hp0.y + 0.6 + hly / TILE, 0.85, 0.32, { img: shadowImg() });
     anchor(hp0.x, hp0.y, { dx: hlx, dz: hly, dy: hlift, flash: hflash * 0.7, fcol: [1, 0.23, 0.13] }); spr(heroImg, 0, 0, TILE, TILE); B3 = null;
@@ -4458,7 +4510,8 @@ document.addEventListener('keydown', (e) => {
   if (PANEL_KEYS[k]) { e.preventDefault(); if (panel === PANEL_KEYS[k]) closePanel(); else openPanel(PANEL_KEYS[k]); return; }
   if (panel) return;
   if (/^[0-9]$/.test(k)) { e.preventDefault(); const i = k === '0' ? 9 : Number(k) - 1; if (i < skills().length) selectSkill(i); return; }
-  if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...KEYS[k]); } return; }
+  if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...viewMove(...KEYS[k])); } return; }
+  if (G3.on && (k === '[' || k === 'х' || k === ']' || k === 'ъ')) { e.preventDefault(); g3Turn(k === '[' || k === 'х' ? -1 : 1); return; }
   if (k === ' ' || k === '.') { e.preventDefault(); wait(); }
 });
 
