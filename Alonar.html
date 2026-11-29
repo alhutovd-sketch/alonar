@@ -83,6 +83,11 @@ button.chip { background: none; cursor: pointer; }
 .slot.locked img { filter: grayscale(1) brightness(.4); }
 .slot.nores img { filter: saturate(.35) brightness(.6); }
 .slot.sel { outline: 2px solid var(--khaki); outline-offset: 1px; }
+.slot.combo { outline: 2px solid #ffd24a; outline-offset: 1px; box-shadow: 0 0 12px #ffb020; animation: combo-pulse .9s ease-in-out infinite alternate; }
+.slot.combo::after { content: '⚡'; position: absolute; right: 1px; top: -2px; font-size: 13px; text-shadow: 0 0 4px #000; }
+@keyframes combo-pulse { from { box-shadow: 0 0 4px #ffb020; } to { box-shadow: 0 0 16px #ffd24a; } }
+@media (prefers-reduced-motion: reduce) { .slot.combo { animation: none; } }
+.combo-list .item .iname { color: #ffd24a; }
 .slot:focus-visible { outline: 2px dashed var(--khaki); outline-offset: 1px; }
 .skillinfo { min-height: 2.8em; font-size: 13px; color: var(--muted); }
 .skillinfo b { color: var(--text); font-weight: 700; }
@@ -325,6 +330,7 @@ details.help summary { border-radius: var(--r-s); }
       <li><kbd>I</kbd> инвентарь, <kbd>P</kbd> персонаж, <kbd>T</kbd> таланты, <kbd>K</kbd> ремесло, <kbd>J</kbd> задания, <kbd>M</kbd> карта.</li>
       <li>Мини-боссы светятся золотом и носят корону: втрое больше здоровья, в ярости бьют сильнее. Большие боссы живут в своих логовах и возвращаются через 120 ходов.</li>
       <li>Замах: мини-боссы и боссы иногда готовят сокрушительный удар (×2,2, не уклониться), а клетки под ударом горят красным. Уйдите с них или оглушите и заморозьте врага, чтобы сорвать замах.</li>
+      <li>Комбо: у каждого класса три цепочки навыков (список в окне персонажа, <kbd>P</kbd>). Применяйте их подряд, не дольше 3 ходов между ними, и последний навык получит бонус: больше урона, оглушение, яд, лечение или возврат ресурса. Готовый к комбо навык светится ⚡.</li>
       <li>Реакции: <b>раскол</b> (оружием по замороженному, ×1,6), <b>таяние</b> (огнём по замороженному, ×1,5), <b>пар</b> (льдом по горящему: враг ослеплён и бьёт мимо), <b>взрыв яда</b> (огнём по отравленному: весь яд сразу и по соседям), <b>свет против нежити</b> (×1,5), <b>по беззащитному</b> (оружием по оглушённому, ×1,3), <b>открытая рана</b> (по кровоточащему или отравленному, +20%).</li>
       <li>Повадки врагов: волки сильнее стаей, пауки опутывают паутиной, лучники и культисты отходят, скелеты могут собраться снова (огонь и свет не дают), а оружие иногда проходит сквозь призраков.</li>
       <li>Звёзды вещи от 1★ до 5★: каждая +15% к её числам. Заточка в ремесле добавляет звезду.</li>
@@ -2304,6 +2310,7 @@ function hitEnemy(b, sk) {
     if (sk.execute && b.hp < b.max * sk.execute / 100) { dmg = Math.round(dmg * 1.5); float(b.x, b.y - 0.6, 'добивание', '#f0a040'); }
     const re = reactTo(b, sk, el);
     if (re) { dmg = Math.round(dmg * re.mult) + (re.extra || 0); S.stats.reactions = (S.stats.reactions || 0) + 1; }
+    if (comboNow && comboNow.mult) dmg = Math.round(dmg * comboNow.mult);
     b.hp -= dmg;
     float(b.x, b.y, (r.crit ? 'крит −' : '−') + dmg, r.crit ? '#f0e68c' : '#ffffff');
     if (sk.weapon && cls().res === 'rage' && sk.id === 'strike') gainRes(12);
@@ -2322,11 +2329,11 @@ function hitEnemy(b, sk) {
     if (nx !== b.x || ny !== b.y) { b.x = nx; b.y = ny; float(b.x, b.y, 'отброс', '#c8ccd2'); }
   }
   if (b.elite && !b.enraged && b.hp < b.max * 0.3) { b.enraged = 1; log(`${ename(b)} приходит в ярость: урон +40%!`); float(b.x, b.y - 0.35, 'ярость', '#ff5a4a'); }
-  const st = skillStun(sk);
+  const st = skillStun(sk) + (comboNow && comboNow.stun || 0), icy = !!(sk.frost || (comboNow && comboNow.frost));
   if (st) {
     const st2 = T.boss ? Math.max(1, st - 1) : st;
-    b.frozen = Math.max(b.frozen, st2); b.frost = sk.frost ? 1 : 0;
-    float(b.x, b.y - 0.35, sk.frost ? 'заморожен' : 'оглушён', sk.frost ? '#8fd3ff' : '#f0e68c');
+    b.frozen = Math.max(b.frozen, st2); b.frost = icy ? 1 : 0;
+    float(b.x, b.y - 0.35, icy ? 'заморожен' : 'оглушён', icy ? '#8fd3ff' : '#f0e68c');
     if (b.windup) { b.windup = null; b.wcd = 3; float(b.x, b.y - 0.7, 'замах сорван', '#86c86e'); log(`Вы сорвали замах: ${ename(b).toLowerCase()} не успевает ударить.`); }
   }
   if (sk.dot) {
@@ -2334,6 +2341,7 @@ function hitEnemy(b, sk) {
     if (sk.school) dmg *= 1 + schoolCap(sk.school, 'dot') / 100;
     b.dot = { dmg: Math.max(1, Math.round(dmg)), turns: sk.dot[1], color: sk.id === 'rend' ? '#ff6b5b' : sk.id === 'swp' ? '#c58cff' : '#9fe070' };
   }
+  if (comboNow && comboNow.dot && !b.dot && b.hp > 0) b.dot = { dmg: Math.max(1, Math.round((comboNow.dot[0] * lvlMult() + attr('AGI') / 5) * power(sk))), turns: comboNow.dot[1], color: '#9fe070' };
 }
 function canUse(i, quiet) {
   const sk = skills()[i], h = S.hero;
@@ -2383,7 +2391,90 @@ function petTick() {
     }
   }
 }
+// ---------- skill combos ----------
+// Use the skills of a chain one after another, each within COMBO_GAP turns of the last, and the final skill gets the bonus.
+// Bonuses: mult (damage of the final skill), stun (+turns, frost: as freeze), dot (poisons everyone hit),
+// refund (share of the cost back), healPct, cdReset, petBuffPlus, petHeal.
+const COMBO_GAP = 3;
+const COMBOS = {
+  mage: [
+    { id: 'firestorm', name: 'Огненный шторм', seq: ['fireball', 'pillar'], mult: 1.5, text: 'Столп огня ×1,5' },
+    { id: 'icetrap', name: 'Ледяная ловушка', seq: ['frost', 'spear'], mult: 1.6, stun: 1, frost: 1, text: 'Ледяное копьё ×1,6 и заморозка на ход' },
+    { id: 'clearmind', name: 'Ясный разум', seq: ['mind', 'fireball'], mult: 1.3, refund: 1, text: 'Огненный шар ×1,3 и бесплатно' },
+  ],
+  warrior: [
+    { id: 'crush', name: 'Сокрушение', seq: ['bash', 'mortal'], mult: 1.6, text: 'Мощный удар ×1,6' },
+    { id: 'harvest', name: 'Кровавая жатва', seq: ['rend', 'cleave'], mult: 1.4, healPct: 0.08, text: 'Рассечение ×1,4 и лечение 8% здоровья' },
+    { id: 'rhythm', name: 'Боевой ритм', seq: ['strike', 'strike', 'mortal'], mult: 1.3, refund: 1, text: 'Мощный удар ×1,3 и без ярости' },
+  ],
+  paladin: [
+    { id: 'verdict', name: 'Приговор', seq: ['judge', 'hammer'], mult: 1.4, stun: 1, text: 'Молот гнева ×1,4 и оглушение на ход дольше' },
+    { id: 'blessed', name: 'Освящённый удар', seq: ['consecrate', 'judge'], mult: 1.5, healPct: 0.08, text: 'Удар правосудия ×1,5 и лечение 8%' },
+    { id: 'zeal', name: 'Рвение', seq: ['strike', 'judge'], mult: 1.15, refund: 1, text: 'Удар правосудия ×1,15 и без маны' },
+  ],
+  priest: [
+    { id: 'purge', name: 'Очищающий огонь', seq: ['swp', 'holyfire'], mult: 1.6, text: 'Священный огонь ×1,6' },
+    { id: 'wrath', name: 'Гнев небес', seq: ['smite', 'smite'], mult: 1.4, refund: 0.5, text: 'Вторая кара ×1,4 и вдвое дешевле' },
+    { id: 'sanct', name: 'Святилище', seq: ['pws', 'holyring'], stun: 1, healPct: 0.1, text: 'Кольцо света оглушает дольше и лечит 10%' },
+  ],
+  ranger: [
+    { id: 'trapped', name: 'Пойманная дичь', seq: ['net', 'aimed'], mult: 1.8, text: 'Прицельный выстрел ×1,8' },
+    { id: 'toxvolley', name: 'Ядовитый залп', seq: ['poison', 'volley'], mult: 1.3, dot: [4, 4], text: 'Залп ×1,3 и отравляет всех' },
+    { id: 'hunt', name: 'Охотничий ритм', seq: ['strike', 'strike', 'aimed'], mult: 1.2, refund: 1, text: 'Прицельный выстрел ×1,2 и без энергии' },
+  ],
+  robber: [
+    { id: 'dirty', name: 'Подлый приём', seq: ['kidney', 'evis'], mult: 1.7, text: 'Смертельный удар ×1,7' },
+    { id: 'toxfan', name: 'Отравленный веер', seq: ['poison', 'fan'], mult: 1.3, dot: [4, 4], text: 'Веер клинков ×1,3 и отравляет всех' },
+    { id: 'double', name: 'Двойной удар', seq: ['sinister', 'sinister'], mult: 1.3, refund: 0.5, text: 'Второй коварный удар ×1,3 и вдвое дешевле' },
+  ],
+  druid: [
+    { id: 'moonroot', name: 'Лунные корни', seq: ['roots', 'moonfire'], mult: 1.5, cdReset: 1, text: 'Лунный огонь ×1,5 и сразу готов снова' },
+    { id: 'eclipse', name: 'Полное затмение', seq: ['moonfire', 'eclipse'], mult: 1.5, text: 'Затмение ×1,5' },
+    { id: 'thornswarm', name: 'Терновый рой', seq: ['roots', 'swarm'], mult: 1.2, stun: 1, text: 'Рой ×1,2 и оглушает' },
+  ],
+  summoner: [
+    { id: 'blast', name: 'Взрывной приказ', seq: ['empower', 'explode'], mult: 1.6, text: 'Взрыв питомца ×1,6' },
+    { id: 'loyal', name: 'Верный спутник', seq: ['extend', 'empower'], refund: 1, petBuffPlus: 1, text: 'Усиление питомца на 50% сильнее, на 3 хода дольше и бесплатно' },
+    { id: 'together', name: 'Удар вместе', seq: ['empower', 'strike'], mult: 1.5, petHeal: 0.3, text: 'Удар посохом ×1,5, питомец лечится на 30%' },
+  ],
+};
+let comboNow = null;
+const skillById = (id, clsId = S.cls) => CLASSES[clsId].skills.find((x) => x.id === id);
+// The combo this skill would finish right now, if any.
+function comboFor(sk) {
+  const ch = S.hero.chain || [];
+  for (const c of COMBOS[S.cls] || []) {
+    const n = c.seq.length; if (c.seq[n - 1] !== sk.id || ch.length < n - 1) continue;
+    const tail = ch.slice(-(n - 1)); let ok = S.turn - tail[n - 2].t <= COMBO_GAP;
+    for (let k = 0; ok && k < n - 1; k++) { if (tail[k].id !== c.seq[k] || (k && tail[k].t - tail[k - 1].t > COMBO_GAP)) ok = false; }
+    if (ok) return c;
+  }
+  return null;
+}
+function afterSkill(sk, i, cost) {
+  const h = S.hero, c = comboNow;
+  if (c) {
+    if (c.refund) { const r = Math.round(cost * c.refund); if (r) gainRes(r); }
+    if (c.healPct) heal(maxHp() * c.healPct, c.name);
+    if (c.cdReset) h.cds[i] = 0;
+    if (c.petBuffPlus && S.pet) { S.pet.buff = Math.round((S.pet.buff || 0) * 1.5); S.pet.buffT = (S.pet.buffT || 0) + 3; }
+    if (c.petHeal && S.pet) { const mx = petMaxHp(S.pet); S.pet.hp = Math.min(mx, S.pet.hp + Math.round(mx * c.petHeal)); }
+    float(h.x, h.y - 0.85, `комбо: ${c.name}`, '#ffd24a'); burst(h.x, h.y, '#ffd24a', 18, 2.6, 700); shakeScreen(4); SFX.play('win');
+    log(`Комбо «${c.name}»: ${c.text}.`);
+    S.stats.combos = (S.stats.combos || 0) + 1; S.stats.comboSeen = S.stats.comboSeen || {}; S.stats.comboSeen[c.id] = 1;
+    dailyProgress('combo');
+    h.chain = [];
+  }
+  h.chain = [...(h.chain || []), { id: sk.id, t: S.turn }].slice(-4);
+}
+function comboLine(c, clsId = S.cls) {
+  return c.seq.map((id) => { const k = skillById(id, clsId); return k ? k.name : id; }).join(' → ');
+}
 function useSkill(i, wx, wy) {
+  comboNow = S && skills()[i] && canUse(i, true) ? comboFor(skills()[i]) : null;
+  try { useSkillCore(i, wx, wy); } finally { comboNow = null; }
+}
+function useSkillCore(i, wx, wy) {
   const sk = skills()[i], h = S.hero;
   if (!canUse(i)) { targeting = null; render(); return; }
   const icon = fxKey(sk), cost = skillCost(sk);
@@ -2428,7 +2519,7 @@ function useSkill(i, wx, wy) {
     if (sk.petExtend) { if (S.pet) { S.pet.turns += sk.petExtend; log(`${sk.name}: питомец живёт дольше (+${sk.petExtend} х.).`); } else log('Нет питомца.'); }
     if (sk.petExplode) {
       if (S.pet) {
-        const p = S.pet, T = PETS[p.type], dmg = Math.round(petDmg(p) * 3);
+        const p = S.pet, T = PETS[p.type], dmg = Math.round(petDmg(p) * 3 * (comboNow && comboNow.mult || 1));
         for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; float(b.x, b.y, `взрыв −${dmg}`, '#ff6b5b'); if (b.hp <= 0) killEnemy(b); }
         log(`${sk.name}: ${T.name} взорвался, нанеся ${dmg} урона врагам вокруг.`); S.pet = null;
       } else log('Нет питомца.');
@@ -2439,6 +2530,7 @@ function useSkill(i, wx, wy) {
   if (sk.gain) gainRes(sk.gain);
   const cd = skillCd(sk);
   h.cds[i] = cd ? cd + 1 : 0;
+  afterSkill(sk, i, cost);
   endTurn();
 }
 function attack(b) { useSkill(0, b.x, b.y); }
@@ -3109,6 +3201,8 @@ function render() {
     b.classList.toggle('locked', locked);
     b.classList.toggle('nores', !locked && h.res < skillCost(sk));
     b.classList.toggle('sel', targeting === i);
+    const cmb = !locked ? comboFor(sk) : null;
+    b.classList.toggle('combo', !!cmb); b.title = cmb ? `Комбо «${cmb.name}»: ${cmb.text}` : '';
     b.setAttribute('aria-pressed', targeting === i ? 'true' : 'false');
     const cd = b.querySelector('.cd'), lk = b.querySelector('.lock');
     cd.hidden = locked || h.cds[i] === 0; cd.textContent = h.cds[i];
@@ -3135,7 +3229,9 @@ function renderInfo() {
   if (sk.school) parts.push(`школа «${schoolName(sk.school)}»`);
   if (S.hero.lvl < sk.lvl) parts.push(`откроется на ${sk.lvl} ур.`);
   const tip = targeting === i ? (sk.target === 'cell' ? ' Выберите клетку на поле.' : ' Выберите врага на поле.') : '';
-  el.innerHTML = `<b>${esc(sk.name)}</b>${parts.length ? ' · ' + parts.join(' · ') : ''}<br>${esc(sk.desc)}${tip}`;
+  const now = comboFor(sk), cs = (COMBOS[S.cls] || []).filter((c) => c.seq.includes(sk.id));
+  const cmb = now ? `<br><b style="color:#ffd24a">⚡ Сейчас комбо «${esc(now.name)}»: ${esc(now.text)}</b>` : cs.length ? `<br><span style="color:#c9a94a">Комбо: ${cs.map((c) => `«${esc(c.name)}» (${esc(comboLine(c))})`).join('; ')}</span>` : '';
+  el.innerHTML = `<b>${esc(sk.name)}</b>${parts.length ? ' · ' + parts.join(' · ') : ''}<br>${esc(sk.desc)}${tip}${cmb}`;
 }
 
 // ---------- panels ----------
@@ -3196,6 +3292,7 @@ const DAILY_TYPES = {
   arena:   { need: [2, 3],   text: (n) => `Победить на арене ${n} раза`, ok: () => S.hero.lvl >= 3 },
   craft:   { need: [1, 2],   text: (n) => `Создать вещей в ремесле: ${n}`, ok: () => S.hero.lvl >= 2 },
   salvage: { need: [3, 6],   text: (n) => `Разобрать вещей: ${n}`, ok: () => true },
+  combo:   { need: [2, 4],   text: (n) => `Провести комбо навыков: ${n}`, ok: () => S.hero.lvl >= 3 },
   streak:  { need: [5, 8],   text: (n) => `Сделать серию убийств ×${n}`, ok: () => true, max: true },
 };
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3360,6 +3457,9 @@ function renderPanel() {
   } else if (panel === 'char') {
     const w = weaponDef(), add = Math.floor(attr(weaponStat()) / 3) + Math.floor(h.lvl * 0.8);
     html += topBar(`${cls().name} · ${h.lvl} уровень`);
+    html += `<h3>Комбо класса</h3><div class="list combo-list">${(COMBOS[S.cls] || []).map((c) => { const lv = Math.max(...c.seq.map((id) => (skillById(id) || {}).lvl || 1)), seen = S.stats.comboSeen && S.stats.comboSeen[c.id];
+      return `<div class="item"><span class="nm"><span class="iname">${seen ? '✓ ' : '⚡ '}${esc(c.name)}</span><span class="meta">${esc(comboLine(c))} · ${esc(c.text)}${h.lvl < lv ? ` · с ${lv} ур.` : ''}</span></span></div>`; }).join('')}</div>`;
+    html += `<p class="empty">Применяйте навыки цепочки подряд, не дольше ${COMBO_GAP} ходов между ними. Готовый к комбо навык светится на панели ⚡. Проведено комбо: ${S.stats.combos || 0}.</p>`;
     html += '<h3>Атрибуты</h3><div class="stats">';
     for (const [k, label] of Object.entries(ATTR)) { const b = bonus(k); html += `<span class="k">${label}</span><span class="v">${attr(k)}</span><span class="b">${b ? '+' + b : ''}</span>`; }
     html += '</div><h3>Боевые показатели</h3><div class="stats">';
