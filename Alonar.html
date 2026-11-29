@@ -314,7 +314,7 @@ details.help summary { border-radius: var(--r-s); }
   <div class="skillinfo" id="skillinfo"></div>
 
   <div class="stage">
-    <canvas id="field" width="560" height="560" aria-label="Игровое поле"></canvas>
+    <canvas id="field" width="720" height="720" aria-label="Игровое поле"></canvas>
     <div class="panel" id="panel" hidden></div>
     <div class="loading" id="loading">Загрузка…</div>
   </div>
@@ -334,6 +334,7 @@ details.help summary { border-radius: var(--r-s); }
   <details class="help">
     <summary>Управление</summary>
     <ul>
+      <li>Игра идёт в реальном времени: враги двигаются и бьют сами, пока открыто окно — мир стоит. Удерживайте стрелку или <kbd>WASD</kbd>, чтобы идти; нажмите на врага, чтобы подойти и атаковать его, пока он жив. Перезарядки навыков указаны в секундах.</li>
       <li>Тап по клетке: идти туда. Тап по врагу: подойти и атаковать оружием. Наведите на врага, чтобы увидеть имя и уровень. Тап по себе: пропустить ход.</li>
       <li>Навык: нажмите на ячейку (или <kbd>1</kbd>–<kbd>0</kbd>), потом на цель. <kbd>Esc</kbd> отменяет.</li>
       <li>Клавиатура: <kbd>W A S D</kbd> или стрелки, <kbd>Q E Z C</kbd> по диагонали, <kbd>Пробел</kbd> ждать.</li>
@@ -365,7 +366,7 @@ details.help summary { border-radius: var(--r-s); }
 'use strict';
 
 // ---------- constants ----------
-const N = 30, VIEW = 7, HALF = 3, TILE = 80, BAGS = 7, BAGCAP = 10, MAX_LVL = 60, TALENT_LVL = 10;
+const N = 30, VIEW = 9, HALF = 4, TILE = 80, BAGS = 7, BAGCAP = 10, MAX_LVL = 60, TALENT_LVL = 10;
 const G = 0, MT = 1, FO = 2, RH = 3, RV = 4, RX = 5, HS = 6, INN = 7;
 const PASSABLE = new Set([G, RH, RV, RX]);
 const ROADS = new Set([RH, RV, RX]);
@@ -1399,7 +1400,7 @@ function gather(x, y) {
   S.stats.gathered = (S.stats.gathered || 0) + qty;
   dailyProgress('gather', qty);
   log(msg + '.'); float(x, y, `+${qty}`, '#9fe070'); SFX.play('gather');
-  endTurn();
+  heroAct(ACT_MS); endTurn();
 }
 // ---------- dungeons and arena ----------
 const RANGED_CLS = new Set(['mage', 'priest', 'ranger', 'druid']);
@@ -2231,7 +2232,7 @@ function startWindup(b, h, reach, d) {
   if (reach > 1 && d > 1) { add(h.x, h.y); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add(h.x + dx, h.y + dy); kind = 'залп по площади'; }
   else if (Math.random() < 0.55) { for (const [dx, dy] of DIRS8) add(b.x + dx, b.y + dy); kind = 'круговой удар'; }
   else { const sx = Math.sign(h.x - b.x), sy = Math.sign(h.y - b.y); for (let k = 1; k <= 3; k++) add(b.x + sx * k, b.y + sy * k); kind = 'таранный удар'; }
-  b.windup = { cells, kind };
+  b.windup = { cells, kind, left: 3 };
   float(b.x, b.y - 0.45, 'замах!', '#ff4a3a'); SFX.play('wave');
   log(`${ename(b)} готовит ${kind}! Уйдите с красных клеток или оглушите врага.`);
 }
@@ -2326,7 +2327,7 @@ function killEnemy(b) {
   if (T.boss) { S.stats.bosses = S.stats.bosses || {}; S.stats.bosses[b.type] = 1; }
   const diff = h.lvl - b.lvl;
   // Kill streak: kills no more than 3 turns apart chain up; each link gives +5% xp and gold, up to +50%.
-  const streakN = (S.streak && S.turn - S.streak.t <= 3) ? S.streak.n + 1 : 1; S.streak = { n: streakN, t: S.turn };
+  const streakN = (S.streak && S.turn - S.streak.t <= 8) ? S.streak.n + 1 : 1; S.streak = { n: streakN, t: S.turn };
   const streakMul = 1 + Math.min(10, streakN - 1) * 0.05;
   if (streakN >= 3) { float(b.x, b.y - 0.45, `серия ×${streakN}`, '#ffb040'); if (streakN % 5 === 0) log(`Серия убийств ×${streakN}! +${Math.round((streakMul - 1) * 100)}% к опыту и золоту.`); }
   S.stats.bestStreak = Math.max(S.stats.bestStreak || 0, streakN);
@@ -2435,7 +2436,28 @@ function explore() {
   S.seen = S.seen || {};
   for (const b of S.boars) if (b.alive && ETYPES[b.type].boss && cheb(b, h) <= HALF && !S.seen[b.type]) { S.seen[b.type] = 1; log(`Впереди босс: ${ETYPES[b.type].name}, ${b.lvl} ур. ${ETYPES[b.type].ability}`); }
 }
-function endTurn() {
+// ---------- real time ----------
+// The world lives on its own clock: every TICK ms enemies move and strike, poisons tick, cooldowns and buffs run down.
+// The hero acts on its own timing: a step takes MOVE_MS, a strike or a skill ACT_MS. The world stops while a panel
+// is open or the tab is hidden. Held movement keys keep walking; clicking an enemy walks up and keeps attacking.
+const TICK = 600, MOVE_MS = 190, ACT_MS = 600;
+let heroReady = 0, nextTick = 0, rtTest = false, pendingAct = null, saveAt = 0;
+const held = new Set();
+const heroAct = (ms) => { heroReady = performance.now() + ms; };
+const heroCanAct = () => rtTest || performance.now() >= heroReady;
+const worldRunning = () => !!S && !panel && !rtTest && !document.hidden;
+function saveSoon() { const t = performance.now(); if (t - saveAt > 1000) { saveAt = t; save(); } }
+function rtPump(now) {
+  if (!S || rtTest) return;
+  if (worldRunning()) { if (!nextTick) nextTick = now + TICK; if (now >= nextTick) { nextTick = now + TICK; worldTick(); } }
+  else nextTick = now + TICK;
+  if (!S || panel || !heroCanAct()) return;
+  if (pendingAct) { const a = pendingAct; pendingAct = null; a(); return; }
+  if (held.size && !walk) { const k = [...held].pop(); if (KEYS[k]) tryStep(...KEYS[k]); }
+}
+// What used to end the hero's turn: the world no longer waits for it, so only the screen and the save are refreshed.
+function endTurn() { if (!S) return; explore(); checkAch(); saveSoon(); render(); }
+function worldTick() {
   S.turn++;
   const h = S.hero, spawned = [];
   for (const b of S.boars) {
@@ -2454,7 +2476,7 @@ function endTurn() {
     if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
     const reach = b.type === 'champion' ? (RANGED_CLS.has(b.cls) ? 3 : 1) : (T.range || 1);
     let d = cheb(b, h);
-    if (b.windup) { resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
+    if (b.windup) { if (--b.windup.left > 0) continue; resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
     if (canWindup(b, T) && (d <= 1 || (reach > 1 && d <= reach)) && (b.wcd = (b.wcd || 0) - 1) <= 0 && Math.random() < 0.4) { startWindup(b, h, reach, d); continue; }
     if (d <= 1 && (b.type === 'bandit' || b.type === 'cultist') && !b.elite && Math.random() < 0.5 && retreat(b, h)) continue;
     if (d <= reach) { enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
@@ -2487,7 +2509,7 @@ function endTurn() {
   h.buffs = h.buffs.filter((b) => b.turns > 0);
   petTick();
   instanceTick(); checkAch();
-  explore(); save(); render();
+  explore(); saveSoon(); render();
 }
 function die() {
   const h = S.hero; S.deaths++;
@@ -2676,7 +2698,7 @@ function petTick() {
 // Use the skills of a chain one after another, each within COMBO_GAP turns of the last, and the final skill gets the bonus.
 // Bonuses: mult (damage of the final skill), stun (+turns, frost: as freeze), dot (poisons everyone hit),
 // refund (share of the cost back), healPct, cdReset, petBuffPlus, petHeal.
-const COMBO_GAP = 3;
+const COMBO_GAP = 4;
 const COMBOS = {
   mage: [
     { id: 'firestorm', name: 'Огненный шторм', seq: ['fireball', 'pillar'], mult: 1.5, text: 'Столп огня ×1,5' },
@@ -2774,6 +2796,7 @@ function comboLine(c, clsId = S.cls) {
   return c.seq.map((id) => { const k = skillById(id, clsId); return k ? k.name : id; }).join(' → ');
 }
 function useSkill(i, wx, wy) {
+  if (!heroCanAct()) { pendingAct = () => useSkill(i, wx, wy); return; }
   comboNow = S && skills()[i] && canUse(i, true) ? comboFor(skills()[i]) : null;
   try { useSkillCore(i, wx, wy); } finally { comboNow = null; }
 }
@@ -2835,6 +2858,7 @@ function useSkillCore(i, wx, wy) {
   const cd = skillCd(sk);
   h.cds[i] = cd ? cd + 1 : 0;
   afterSkill(sk, i, cost);
+  heroAct(ACT_MS);
   const ad = actionDmg; actionDmg = null;
   if (ad && ad.total) log(`${sk.name}: ${fmt(ad.total)} урона${ad.hits > 1 ? ` по ${ad.hits} целям` : ''}${ad.crits ? (ad.hits > 1 ? `, критов ${ad.crits}` : ', крит') : ''}${comboNow ? `, комбо «${comboNow.name}»` : ''}.`);
   endTurn();
@@ -2873,12 +2897,13 @@ function findPath(sx, sy, tx, ty) {
 function stopWalk() { walk = null; clearTimeout(walkTimer); }
 function startWalk(tx, ty, mode, bid) { stopWalk(); walk = { tx, ty, mode, bid }; stepWalk(); }
 function stepWalk() {
-  if (!walk) return;
+  if (!walk || !S) return;
+  if (!heroCanAct() || panel) { walkTimer = setTimeout(stepWalk, Math.max(20, heroReady - performance.now() + 5)); return; }
   const h = S.hero; let tx = walk.tx, ty = walk.ty;
   if (walk.mode === 'attack') {
     const b = S.boars.find((x) => x.id === walk.bid && x.alive);
     if (!b) { stopWalk(); render(); return; }
-    if (cheb(b, h) <= weaponRange()) { stopWalk(); attack(b); return; }
+    if (cheb(b, h) <= weaponRange()) { const keep = walk; attack(b); if (S && keep.bid && S.boars.some((x) => x.id === keep.bid && x.alive)) { walk = keep; walkTimer = setTimeout(stepWalk, ACT_MS + 10); } else stopWalk(); return; }
     tx = b.x; ty = b.y;
   }
   if (walk.mode === 'talk') { const who = npcAt(walk.tx, walk.ty); if (who && cheb({ x: tx, y: ty }, h) <= 1) { stopWalk(); interact(who, tx, ty); return; } }
@@ -2889,17 +2914,17 @@ function stepWalk() {
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (occupied(nx, ny) || !passable(nx, ny)) { stopWalk(); render(); return; }
   if (h.rooted > 0) { stopWalk(); log('Вы опутаны паутиной: сделайте ход на месте (пробел) или атакуйте.'); render(); return; }
-  setDir(nx - h.x, ny - h.y); h.x = nx; h.y = ny;
-  const deathsBefore = S.deaths;
+  setDir(nx - h.x, ny - h.y); h.x = nx; h.y = ny; heroAct(MOVE_MS);
   endTurn();
-  if (!walk || S.deaths !== deathsBefore) return;
+  if (!walk || !S) return;
   if (walk.mode === 'move') {
     if (h.x === tx && h.y === ty) { stopWalk(); return; }
     if (S.boars.some((b) => b.alive && cheb(b, h) <= 1)) { log('Рядом враг!'); stopWalk(); render(); return; }
   }
-  walkTimer = setTimeout(stepWalk, reduced ? 60 : 130);
+  walkTimer = setTimeout(stepWalk, MOVE_MS + 5);
 }
 function tryStep(dx, dy) {
+  if (!heroCanAct()) return;
   const h = S.hero, nx = h.x + dx, ny = h.y + dy;
   stopWalk(); targeting = null; setDir(dx, dy);
   const b = boarAt(nx, ny);
@@ -2908,10 +2933,10 @@ function tryStep(dx, dy) {
   if (who) { interact(who, nx, ny); return; }
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (!passable(nx, ny)) { render(); return; }
-  if (h.rooted > 0) { float(h.x, h.y, 'опутан', '#e8e8e8'); log('Вы вырываетесь из паутины и теряете ход.'); endTurn(); return; }
-  h.x = nx; h.y = ny; endTurn();
+  if (h.rooted > 0) { float(h.x, h.y, 'опутан', '#e8e8e8'); log('Вы вырываетесь из паутины.'); heroAct(ACT_MS); endTurn(); return; }
+  h.x = nx; h.y = ny; heroAct(MOVE_MS); endTurn();
 }
-function wait() { stopWalk(); targeting = null; log('Вы переводите дух.'); endTurn(); }
+function wait() { stopWalk(); targeting = null; held.clear(); render(); }
 function onCell(wx, wy) {
   const h = S.hero;
   if (targeting != null) { useSkill(targeting, wx, wy); return; }
@@ -3089,7 +3114,9 @@ function enemyDir(b) {
 const anim = { pos: new Map(), lunge: new Map(), hit: new Map(), death: new Map(), last: 0, key: null };
 function animLunge(key, dx, dy) { if (!reduced) anim.lunge.set(key, { dx: Math.sign(dx), dy: Math.sign(dy), t: performance.now() }); }
 function animHit(key) { if (!reduced) anim.hit.set(key, performance.now()); }
+const shadowImg = () => cached('shadow', 64, 20, (x) => { const g = x.createRadialGradient(32, 10, 2, 32, 10, 30); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.scale(1, 0.33); x.fillRect(0, 0, 64, 60); });
 function drawEnemySprite(b, sx, sy) {
+  ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
   const T = ETYPES[b.type];
   if (b.type === 'champion') { drawTile(sprites[`hero_${enemyDir(b)}_${b.cls}`], sx, sy); return; }
   if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; ctx.drawImage(sprites.en_ghost, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
@@ -3137,6 +3164,12 @@ function drawAtmosphere(now) {
     }
     ctx.restore();
   }
+  const dark = W.L.inst === 'dungeon' ? 0.78 : W.L.theme === 'grave' ? 0.45 : W.L.theme === 'cursed' ? 0.3 : 0;
+  if (dark && !reduced) {
+    const flick = 1 + Math.sin(now / 130) * 0.015 + Math.sin(now / 47) * 0.01;
+    const lamp = cached(`lamp|${W2}|${dark}`, W2 * 2, H2 * 2, (x) => { const g = x.createRadialGradient(W2, H2, TILE * 1.2, W2, H2, TILE * 4.2); g.addColorStop(0, 'rgba(8,6,12,0)'); g.addColorStop(1, `rgba(8,6,12,${dark})`); x.fillStyle = g; x.fillRect(0, 0, W2 * 2, H2 * 2); });
+    const cx = W2 / 2 + TILE / 2 - TILE / 2, cy = H2 / 2, sz = W2 * 2 * flick; ctx.drawImage(lamp, cx - sz / 2, cy - sz / 2, sz, sz);
+  }
   ctx.drawImage(cached(`vig|${W2}x${H2}`, W2, H2, (x) => { const g = x.createRadialGradient(W2 / 2, H2 / 2, W2 * 0.32, W2 / 2, H2 / 2, W2 * 0.75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)'); x.fillStyle = g; x.fillRect(0, 0, W2, H2); }), 0, 0);
   const hpf = h.hp / Math.max(1, maxHp());
   if (hpf < 0.3 && h.hp > 0) {
@@ -3164,6 +3197,8 @@ function drawScene(now) {
     const a = Math.sin(Math.PI * pr) * 16; return [l.dx * a, l.dy * a];
   };
   const bob = (seed) => reduced ? 0 : Math.sin(now / 420 + seed * 1.7) * 1.6;
+  // walking bounce while a sprite is still gliding toward its tile
+  const stepBob = (key, x, y) => { const p = anim.pos.get(key); if (reduced || !p) return 0; const d = Math.abs(p.x - x) + Math.abs(p.y - y); return d > 0.04 ? -Math.abs(Math.sin(now / 55)) * 6 : 0; };
   const flashing = (key) => { const t = anim.hit.get(key); if (!t) return 0; const p = 1 - (now - t) / 170; if (p <= 0) { anim.hit.delete(key); return 0; } return p; };
   const ox = h.x - HALF, oy = h.y - HALF;
   const hp0 = dpos('hero', h.x, h.y), camX = hp0.x - HALF, camY = hp0.y - HALF;
@@ -3239,7 +3274,7 @@ function drawScene(now) {
   for (const b of S.boars) {
     if (!b.alive || cheb(b, h) > HALF + 1) continue;
     const T = ETYPES[b.type], p = dpos(b.id, b.x, b.y), [lx, ly] = lungeOff(b.id);
-    let [sx, sy] = sxy(p.x, p.y); sx += lx; sy += ly + bob(b.id % 97);
+    let [sx, sy] = sxy(p.x, p.y); sx += lx; sy += ly + bob(b.id % 97) + stepBob(b.id, b.x, b.y);
     if ((b.elite || T.boss) && !reduced) { const a = T.boss ? 120 : 104; ctx.drawImage(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), sx + TILE / 2 - a / 2, sy + TILE / 2 - a / 2, a, a); }
     drawEnemySprite(b, sx, sy);
     const eflash = flashing(b.id);
@@ -3257,7 +3292,8 @@ function drawScene(now) {
     if (hoverCell && hoverCell[0] === b.x - ox && hoverCell[1] === b.y - oy) hovered = b;
   }
   const [hlx, hly] = lungeOff('hero');
-  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + bob(0);
+  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + bob(0) + stepBob('hero', h.x, h.y);
+  ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + bob(0) + stepBob('hero', h.x, h.y)) + TILE - 16, 60, 18);
   const hflash = flashing('hero');
   const skinKey = (S.skin && S.skin !== 'classic') ? `hero_${h.dir}_${S.cls}_${S.skin}` : `hero_${h.dir}_${S.cls}`;
   const heroImg = heroSprite(h.dir);
@@ -3352,6 +3388,7 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fo
 // Adaptive frame rate: if drawing a frame costs too much (weak phone), draw every 2nd or 3rd frame instead of stuttering.
 let drawCost = 0, frameNo = 0;
 function loop(now) {
+  rtPump(now);
   frameNo++;
   const skip = drawCost > 26 ? 3 : drawCost > 13 ? 2 : 1;
   if (frameNo % skip === 0) {
@@ -3532,7 +3569,7 @@ function render() {
   if (S.inst && !S.inst.done) chips.unshift(`<span class="chip buff">${S.inst.kind === 'arena' ? 'Бой на арене' : S.inst.wave > S.inst.waves ? 'Страж' : `Волна ${S.inst.wave}/${S.inst.waves}`} · врагов ${S.boars.filter((b) => b.alive).length}</span>`);
   chips.unshift(`<span class="chip loc">${esc(W.L.name)} · ${W.L.min}–${W.L.max}</span>`);
   chips.unshift(`<span class="chip">${fmtMoney(S.money)}</span>`);
-  if (S.streak && S.streak.n >= 2 && S.turn - S.streak.t <= 3) chips.push(`<span class="chip buff" title="Убивайте врагов не реже раза в 3 хода">серия ×${S.streak.n} · +${Math.min(10, S.streak.n - 1) * 5}% · ещё ${3 - (S.turn - S.streak.t)} х.</span>`);
+  if (S.streak && S.streak.n >= 2 && S.turn - S.streak.t <= 8) chips.push(`<span class="chip buff" title="Убивайте врагов не реже раза в 5 секунд">серия ×${S.streak.n} · +${Math.min(10, S.streak.n - 1) * 5}% · ещё ${Math.ceil((8 - (S.turn - S.streak.t)) * TICK / 1000)} с</span>`);
   if (fight && fight.dmg > 0) { const t = Math.max(1, S.turn - fight.start + 1); chips.unshift(`<span class="chip buff" title="Урон в текущем бою">⚔ ${fmt(fight.dmg)} · ${fmt(fight.dmg / t)}/ход · макс ${fmt(fight.maxHit)}</span>`); }
   if (h.rooted > 0) chips.push('<span class="chip" style="color:#e8e8e8">опутан паутиной</span>');
   chips.push(`<span class="chip">ход ${S.turn}</span>`);
@@ -3549,7 +3586,7 @@ function render() {
     b.classList.toggle('combo', !!cmb); b.title = cmb ? `Комбо «${cmb.name}»: ${cmb.text}` : '';
     b.setAttribute('aria-pressed', targeting === i ? 'true' : 'false');
     const cd = b.querySelector('.cd'), lk = b.querySelector('.lock');
-    cd.hidden = locked || h.cds[i] === 0; cd.textContent = h.cds[i];
+    cd.hidden = locked || h.cds[i] === 0; cd.textContent = Math.ceil(h.cds[i] * TICK / 1000);
     lk.hidden = !locked; lk.textContent = `ур.${sk.lvl}`;
   });
   renderInfo();
@@ -3569,7 +3606,7 @@ function renderInfo() {
   if (cost) parts.push(`<span class="cost" style="color:${resDef().color}">${cost} ${cls().res === 'mana' ? 'MP' : resDef().gen}</span>`);
   if (sk.gain) parts.push(`+${sk.gain} ${resDef().gen}`);
   const r = skillRange(sk); if (sk.target !== 'self' && r > 1) parts.push(`дальность ${r}`);
-  const cd = skillCd(sk); if (cd) parts.push(`перезарядка ${cd} х.`);
+  const cd = skillCd(sk); if (cd) parts.push(`перезарядка ${(cd * TICK / 1000).toFixed(1).replace('.', ',')} с`);
   if (sk.school) parts.push(`школа «${schoolName(sk.school)}»`);
   if (S.hero.lvl < sk.lvl) parts.push(`откроется на ${sk.lvl} ур.`);
   const tip = targeting === i ? (sk.target === 'cell' ? ' Выберите клетку на поле.' : ' Выберите врага на поле.') : '';
@@ -4142,6 +4179,10 @@ syncAudioBtns();
 // Browsers only allow sound after the player interacts with the page.
 document.addEventListener('pointerdown', () => SFX.unlock());
 document.addEventListener('keydown', () => SFX.unlock());
+addEventListener('keyup', (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; held.delete(k); });
+addEventListener('blur', () => held.clear());
+document.addEventListener('visibilitychange', () => { held.clear(); if (document.hidden && S) save(); });
+addEventListener('pagehide', () => { if (S) save(); });
 $('status').addEventListener('click', (e) => { const b = e.target.closest('[data-open]'); if (b) openPanel(b.dataset.open); });
 document.querySelectorAll('nav.menu button').forEach((b) => b.addEventListener('click', () => { if (!S) return; if (panel === b.dataset.p) closePanel(); else openPanel(b.dataset.p); }));
 
@@ -4171,7 +4212,7 @@ document.addEventListener('keydown', (e) => {
   if (PANEL_KEYS[k]) { e.preventDefault(); if (panel === PANEL_KEYS[k]) closePanel(); else openPanel(PANEL_KEYS[k]); return; }
   if (panel) return;
   if (/^[0-9]$/.test(k)) { e.preventDefault(); const i = k === '0' ? 9 : Number(k) - 1; if (i < skills().length) selectSkill(i); return; }
-  if (KEYS[k]) { e.preventDefault(); tryStep(...KEYS[k]); return; }
+  if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...KEYS[k]); } return; }
   if (k === ' ' || k === '.') { e.preventDefault(); wait(); }
 });
 
