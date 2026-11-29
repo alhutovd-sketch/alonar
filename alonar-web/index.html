@@ -89,8 +89,9 @@ button.chip { background: none; cursor: pointer; }
 .skillinfo .cost { font-family: var(--f-mono); }
 
 .stage { position: relative; border: 1px solid var(--khaki-dim); background: #000; aspect-ratio: 1; width: min(100%, max(320px, calc(100dvh - 330px))); max-width: 100%; margin-inline: auto; }
-#field { display: block; width: 100%; height: 100%; image-rendering: auto; touch-action: manipulation; cursor: pointer; }
-.panel { position: absolute; inset: 0; background: var(--panel); overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+#field3d { position: absolute; inset: 0; width: 100%; height: 100%; display: none; image-rendering: pixelated; }
+#field { position: relative; z-index: 1; display: block; width: 100%; height: 100%; image-rendering: auto; touch-action: manipulation; cursor: pointer; }
+.panel { position: absolute; z-index: 3; inset: 0; background: var(--panel); overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .panel h2 { margin: 0; font: 600 20px var(--f-display); color: var(--khaki); letter-spacing: .03em; text-wrap: balance; }
 .panel h3 { margin: 0; font: 600 13px var(--f-display); color: var(--khaki-dim); text-transform: uppercase; letter-spacing: .08em; }
 .panel p { margin: 0; max-width: 60ch; }
@@ -295,7 +296,7 @@ details.help summary { border-radius: var(--r-s); }
 <div class="game">
   <header>
     <h1>Alonar</h1>
-    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="musBtn" class="tog" type="button">музыка</button></div></div>
+    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="v3Btn" class="tog" type="button" title="Трёхмерный вид поля">3D</button><button id="musBtn" class="tog" type="button">музыка</button></div></div>
   </header>
 
   <div class="bars">
@@ -3112,7 +3113,166 @@ const SFX = (() => {
 
 // ---------- drawing ----------
 const cv = $('field'), ctx = cv.getContext('2d');
-function drawTile(img, sx, sy) { ctx.drawImage(img, sx, sy, TILE, TILE); }
+function drawTile(img, sx, sy) { spr(img, sx, sy, TILE, TILE); }
+// ======================= 3D view (WebGL) =======================
+// The game logic is unchanged; only drawing differs. WebGL draws the world: the ground, mountain blocks, upright trees,
+// houses and graves, and every character as a camera-facing billboard with a ground shadow. The 2D canvas stays on top
+// (transparent) for bars, numbers, labels, particles and weather, placed through the same 3D projection.
+const G3 = { on: false, ok: false, gl: null, cv: null, prog: null, loc: {}, buf: null, white: null, texCache: new Map(), map: null, mapKey: '',
+  vp: null, inv: null, eye: [0, 0, 0], W: 720, H: 720, bills: [], soft: [], ground: [], pick: [], fog: [0.62, 0.74, 0.86] };
+const FOG = { null: [0.62, 0.74, 0.86], forest: [0.33, 0.45, 0.40], dry: [0.86, 0.76, 0.56], grave: [0.30, 0.31, 0.38], snow: [0.88, 0.91, 0.96], cursed: [0.30, 0.16, 0.22], dungeon: [0.05, 0.04, 0.08] };
+// ---- tiny matrix helpers (column-major, like WebGL) ----
+const m4 = {
+  persp(fov, a, n, f) { const t = 1 / Math.tan(fov / 2), nf = 1 / (n - f); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]; },
+  look(e, c, u) {
+    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+    let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return [xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1];
+  },
+  mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  inv(m) {
+    const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
+    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
+    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
+    const d = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
+    return [(a11 * b11 - a12 * b10 + a13 * b09) * d, (a02 * b10 - a01 * b11 - a03 * b09) * d, (a31 * b05 - a32 * b04 + a33 * b03) * d, (a22 * b04 - a21 * b05 - a23 * b03) * d,
+      (a12 * b08 - a10 * b11 - a13 * b07) * d, (a00 * b11 - a02 * b08 + a03 * b07) * d, (a32 * b02 - a30 * b05 - a33 * b01) * d, (a20 * b05 - a22 * b02 + a23 * b01) * d,
+      (a10 * b10 - a11 * b08 + a13 * b06) * d, (a01 * b08 - a00 * b10 - a03 * b06) * d, (a30 * b04 - a31 * b02 + a33 * b00) * d, (a21 * b02 - a20 * b04 - a23 * b00) * d,
+      (a11 * b07 - a10 * b09 - a12 * b06) * d, (a00 * b09 - a01 * b07 + a02 * b06) * d, (a31 * b01 - a30 * b03 - a32 * b00) * d, (a20 * b03 - a21 * b01 + a22 * b00) * d];
+  },
+  xf(m, x, y, z, w = 1) { return [m[0] * x + m[4] * y + m[8] * z + m[12] * w, m[1] * x + m[5] * y + m[9] * z + m[13] * w, m[2] * x + m[6] * y + m[10] * z + m[14] * w, m[3] * x + m[7] * y + m[11] * z + m[15] * w]; },
+};
+function g3Init() {
+  const host = $('field'), c = document.createElement('canvas'); c.id = 'field3d'; c.width = host.width; c.height = host.height; c.setAttribute('aria-hidden', 'true');
+  host.parentNode.insertBefore(c, host);
+  const gl = c.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) { c.remove(); return false; }
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 uv; attribute float sh; uniform mat4 vp; uniform vec3 eye; varying vec2 v; varying float s; varying float fd;
+    void main(){ gl_Position = vp * vec4(p, 1.0); v = uv; s = sh; fd = distance(p, eye); }`));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D t; uniform vec4 tint; uniform vec4 flash; uniform vec3 fogC; uniform vec2 fogR; uniform float cut;
+    varying vec2 v; varying float s; varying float fd;
+    void main(){ vec4 c = texture2D(t, v); if (c.a < cut) discard; vec3 col = c.rgb * s * tint.rgb; col = mix(col, flash.rgb, flash.a);
+      float f = clamp((fd - fogR.x) / (fogR.y - fogR.x), 0.0, 1.0); gl_FragColor = vec4(mix(col, fogC, f * f), c.a * tint.a); }`));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { c.remove(); return false; }
+  gl.useProgram(p);
+  for (const n of ['p', 'uv', 'sh']) G3.loc[n] = gl.getAttribLocation(p, n);
+  for (const n of ['vp', 'eye', 't', 'tint', 'flash', 'fogC', 'fogR', 'cut']) G3.loc[n] = gl.getUniformLocation(p, n);
+  Object.assign(G3, { gl, cv: c, prog: p, W: c.width, H: c.height });
+  G3.buf = gl.createBuffer(); G3.white = g3Tex(cached('white', 2, 2, (x) => { x.fillStyle = '#fff'; x.fillRect(0, 0, 2, 2); }));
+  G3.ok = true;
+  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  return true;
+}
+function g3Tex(img) {
+  let t = G3.texCache.get(img); if (t) return t;
+  const gl = G3.gl; t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+  const smooth = img.__smooth; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smooth ? gl.LINEAR : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smooth ? gl.LINEAR : gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  G3.texCache.set(img, t); if (G3.texCache.size > 400) { const k = G3.texCache.keys().next().value; gl.deleteTexture(G3.texCache.get(k)); G3.texCache.delete(k); }
+  return t;
+}
+// Camera: from above and behind the hero, gliding with it.
+function g3Camera(cx, cz) {
+  G3.eye = [cx, 7.2, cz + 6.4];
+  const P = m4.persp(48 * Math.PI / 180, G3.W / G3.H, 0.5, 40), V = m4.look(G3.eye, [cx, 0, cz - 0.6], [0, 1, 0]);
+  G3.vp = m4.mul(P, V); G3.inv = m4.inv(G3.vp);
+}
+function g3Project(x, y, z) { const c = m4.xf(G3.vp, x, y, z); const w = c[3] || 1e-6; return [(c[0] / w * 0.5 + 0.5) * G3.W, (1 - (c[1] / w * 0.5 + 0.5)) * G3.H, w]; }
+// Screen point -> world ground point (y = 0).
+function g3Ground(px, py) {
+  const nx = px / G3.W * 2 - 1, ny = 1 - py / G3.H * 2;
+  const a = m4.xf(G3.inv, nx, ny, -1), b = m4.xf(G3.inv, nx, ny, 1);
+  const p0 = [a[0] / a[3], a[1] / a[3], a[2] / a[3]], p1 = [b[0] / b[3], b[1] / b[3], b[2] / b[3]];
+  const t = p0[1] / (p0[1] - p1[1]); return [p0[0] + (p1[0] - p0[0]) * t, p0[2] + (p1[2] - p0[2]) * t];
+}
+// 2D-compatible anchor for the overlay: [left, top] of a tile-sized box standing on tile (x, y).
+function g3sxy(x, y) { const b = g3Project(x + 0.5, 0, y + 0.5), t = g3Project(x + 0.5, 1, y + 0.5); return [b[0] - TILE / 2, t[1]]; }
+// ---- static world mesh, rebuilt when the land changes ----
+function g3BuildMap() {
+  const key = `${W.L.id}|${W.L.theme}|${N}`; if (G3.mapKey === key && G3.map) return;
+  const names = ['green', 'mountains', 'forest_0', 'road_0_0', 'road_0_1', 'road_0_2', 'house_0', 'house_1', 'grave'];
+  const S0 = 40, atlas = cached(`atlas|${key}`, S0 * names.length, S0, (x) => { x.imageSmoothingEnabled = false; names.forEach((n, i) => { const im = tileImg(n) || sprites[n]; if (im) x.drawImage(im, i * S0, 0, S0, S0); }); });
+  const uv = (n) => { const i = names.indexOf(n), e = 0.5 / atlas.width; return [i / names.length + e, (i + 1) / names.length - e]; };
+  const v = []; const quad = (a, b, c, d, n, s, flipV) => { const [u0, u1] = uv(n), t0 = flipV ? 1 : 0.004, t1 = flipV ? 0.004 : 1;
+    v.push(...a, u0, t0, s, ...b, u1, t0, s, ...c, u1, t1, s, ...a, u0, t0, s, ...c, u1, t1, s, ...d, u0, t1, s); };
+  const flat = (x, z, n, y = 0) => quad([x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1], n, 1);
+  const up = (cx, z, w, hgt, n, s = 1) => quad([cx - w / 2, hgt, z], [cx + w / 2, hgt, z], [cx + w / 2, 0, z], [cx - w / 2, 0, z], n, s);
+  const isMt = (x, y) => !inb(x, y) || MAP[y][x] === MT;
+  const H = 0.95, mtH = (x, y) => H + (((x * 7 + y * 13) & 3) * 0.08) + (inb(x, y) ? 0 : 0.35);
+  for (let y = -6; y < N + 6; y++) for (let x = -6; x < N + 6; x++) {
+    if (isMt(x, y)) {
+      const hh = mtH(x, y);
+      quad([x, hh, y], [x + 1, hh, y], [x + 1, hh, y + 1], [x, hh, y + 1], 'mountains', 1);
+      // side faces wherever the neighbour is lower (ground or a shorter block), from its height up to ours
+      const side = (nx, ny) => isMt(nx, ny) ? mtH(nx, ny) : 0;
+      const bs = side(x, y + 1), bw = side(x - 1, y), be = side(x + 1, y);
+      if (bs < hh) quad([x, hh, y + 1], [x + 1, hh, y + 1], [x + 1, bs, y + 1], [x, bs, y + 1], 'mountains', 0.72);
+      if (bw < hh) quad([x, hh, y], [x, hh, y + 1], [x, bw, y + 1], [x, bw, y], 'mountains', 0.58);
+      if (be < hh) quad([x + 1, hh, y + 1], [x + 1, hh, y], [x + 1, be, y], [x + 1, be, y + 1], 'mountains', 0.58);
+      continue;
+    }
+    const t = MAP[y][x]; flat(x, y, 'green');
+    if (t === RH || t === RV || t === RX || t === GT) flat(x, y, TILE_SPRITE[t === GT ? RH : t], 0.003);
+    else if (t === FO) { up(x + 0.5, y + 0.55, 1.25, 1.45, 'forest_0'); }
+    else if (t === HS || t === INN) up(x + 0.5, y + 0.7, 1.35, 1.35, TILE_SPRITE[t]);
+    else if (t === GV) up(x + 0.5, y + 0.6, 0.8, 0.8, 'grave');
+  }
+  const gl = G3.gl; if (G3.map) gl.deleteBuffer(G3.map.buf);
+  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  G3.map = { buf, n: v.length / 6, tex: g3Tex(atlas) }; G3.mapKey = key;
+}
+function g3Attribs() { const gl = G3.gl, L = G3.loc; gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(L.uv); gl.vertexAttribPointer(L.uv, 2, gl.FLOAT, false, 24, 12); gl.enableVertexAttribArray(L.sh); gl.vertexAttribPointer(L.sh, 1, gl.FLOAT, false, 24, 20); }
+// Billboard recorded by the scene: img standing at world (x, z), w x h tiles, lifted by `lift`.
+function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
+// Flat quad on the ground (shadows, rings, highlights): img or a colour.
+function g3Flat(x, z, w, d, o = {}) { G3.ground.push({ x, z, w, d, img: o.img || null, col: o.col || [1, 1, 1, 1] }); }
+function g3Render() {
+  const gl = G3.gl, L = G3.loc; g3BuildMap();
+  const fc = FOG[W.L.inst === 'dungeon' ? 'dungeon' : W.L.theme] || FOG.null; G3.fog = fc;
+  gl.viewport(0, 0, G3.W, G3.H); gl.clearColor(fc[0], fc[1], fc[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(L.vp, false, new Float32Array(G3.vp)); gl.uniform3fv(L.eye, G3.eye); gl.uniform3fv(L.fogC, fc);
+  gl.uniform2f(L.fogR, W.L.inst === 'dungeon' ? 6 : 9, W.L.inst === 'dungeon' ? 13 : 19); gl.uniform1i(L.t, 0); gl.activeTexture(gl.TEXTURE0);
+  // world
+  gl.depthMask(true); gl.uniform4f(L.tint, 1, 1, 1, 1); gl.uniform4f(L.flash, 1, 1, 1, 0); gl.uniform1f(L.cut, 0.5);
+  gl.bindTexture(gl.TEXTURE_2D, G3.map.tex); gl.bindBuffer(gl.ARRAY_BUFFER, G3.map.buf); g3Attribs(); gl.drawArrays(gl.TRIANGLES, 0, G3.map.n);
+  // dynamic quads share one small buffer
+  gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs();
+  const draw = (verts) => { gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 6); };
+  const q = (a, b, c, d, s = 1) => [...a, 0, 0, s, ...b, 1, 0, s, ...c, 1, 1, s, ...a, 0, 0, s, ...c, 1, 1, s, ...d, 0, 1, s];
+  // ground decals: no depth writes, drawn just above the ground
+  gl.depthMask(false); gl.uniform1f(L.cut, 0.01);
+  for (const g of G3.ground) { gl.bindTexture(gl.TEXTURE_2D, g.img ? g3Tex(g.img) : G3.white); gl.uniform4f(L.tint, ...g.col); const y = 0.012;
+    draw(q([g.x - g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z + g.d / 2], [g.x - g.w / 2, y, g.z + g.d / 2])); }
+  // characters: opaque pixels write depth, soft ones (auras, ghosts, fading) blend after
+  const bills = G3.bills.slice().sort((a, b) => a.z - b.z);
+  for (const pass of [0, 1]) {
+    gl.depthMask(pass === 0); gl.uniform1f(L.cut, pass === 0 ? 0.5 : 0.02);
+    for (const b of bills) {
+      const soft = b.soft || b.alpha < 0.99; if ((pass === 0) === soft) continue;
+      gl.bindTexture(gl.TEXTURE_2D, g3Tex(b.img)); gl.uniform4f(L.tint, 1, 1, 1, b.alpha); gl.uniform4f(L.flash, ...b.fcol, Math.min(1, b.flash));
+      const y0 = b.lift, y1 = b.lift + b.h, x0 = b.x - b.w / 2, x1 = b.x + b.w / 2;
+      draw(q([x0, y1, b.z], [x1, y1, b.z], [x1, y0, b.z], [x0, y0, b.z]));
+    }
+  }
+  gl.depthMask(true); gl.uniform4f(L.flash, 1, 1, 1, 0);
+  G3.bills.length = 0; G3.ground.length = 0;
+}
+// A sprite drawn relative to a 2D tile box becomes a billboard anchored at world (ax, az).
+let B3 = null;
+function spr(img, x, y, w, h) {
+  if (!B3) { ctx.drawImage(img, x, y, w, h); return; }
+  g3Bill(img, B3.x + (x + w / 2 - TILE / 2) / TILE, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft });
+}
+function g3SetMode(on) {
+  if (on && !G3.ok) { let ok = false; try { ok = g3Init(); } catch (e) { ok = false; } if (!ok) { if (G3.cv) G3.cv.remove(); Object.assign(G3, { cv: null, gl: null, ok: false }); on = false; } }
+  G3.on = !!on; if (G3.cv) G3.cv.style.display = G3.on && S ? 'block' : 'none';
+  OPTS.view3d = G3.on; saveOpts(); const b = $('v3Btn'); if (b) b.setAttribute('aria-pressed', String(G3.on));
+}
+
 // Performance: shadows, CSS filters and stroked text are slow on phones (software canvas), so they are rendered once into
 // small offscreen canvases and reused. Keys are bounded (colours, levels, float texts), so the caches stay small.
 const pcache = new Map();
@@ -3122,7 +3282,7 @@ function cached(key, w, h, paint) {
   return c;
 }
 // soft round halo behind elites and bosses (replaces shadowBlur on the sprite)
-const aura = (color) => cached('aura|' + color, 128, 128, (x) => { const g = x.createRadialGradient(64, 64, 8, 64, 64, 62); g.addColorStop(0, color + 'aa'); g.addColorStop(0.45, color + '55'); g.addColorStop(1, color + '00'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); });
+const aura = (color) => cached('aura|' + color, 128, 128, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(64, 64, 8, 64, 64, 62); g.addColorStop(0, color + 'aa'); g.addColorStop(0.45, color + '55'); g.addColorStop(1, color + '00'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); });
 // glowing dot for weather (replaces shadowBlur per particle)
 const glowDot = (color) => cached('dot|' + color, 32, 32, (x) => { const g = x.createRadialGradient(16, 16, 1, 16, 16, 15); g.addColorStop(0, color); g.addColorStop(0.35, color); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); });
 // outlined text drawn once (level numbers, floating damage)
@@ -3148,23 +3308,23 @@ function enemyDir(b) {
 const anim = { pos: new Map(), lunge: new Map(), hit: new Map(), death: new Map(), last: 0, key: null };
 function animLunge(key, dx, dy) { if (!reduced) anim.lunge.set(key, { dx: Math.sign(dx), dy: Math.sign(dy), t: performance.now() }); }
 function animHit(key) { if (!reduced) anim.hit.set(key, performance.now()); }
-const shadowImg = () => cached('shadow', 64, 20, (x) => { const g = x.createRadialGradient(32, 10, 2, 32, 10, 30); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.scale(1, 0.33); x.fillRect(0, 0, 64, 60); });
+const shadowImg = () => cached('shadow', 64, 20, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(32, 10, 2, 32, 10, 30); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.scale(1, 0.33); x.fillRect(0, 0, 64, 60); });
 function drawEnemySprite(b, sx, sy) {
-  ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
+  if (B3) g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); else ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
   const T = ETYPES[b.type];
   if (b.type === 'champion') { drawTile(sprites[`hero_${enemyDir(b)}_${b.cls}`], sx, sy); return; }
-  if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; ctx.drawImage(sprites.en_ghost, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
+  if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; spr(sprites.en_ghost, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
   if (T.boss) {
     const img = T.human ? sprites[`en_${b.type}_${enemyDir(b)}`] : sprites['en_' + b.type];
-    ctx.drawImage(img, sx - 10, sy - 16, TILE + 20, TILE + 20);
-  } else if (T.human) { if (b.elite) ctx.drawImage(sprites[`en_${b.type}_${enemyDir(b)}`], sx - 5, sy - 8, TILE + 10, TILE + 10); else drawTile(sprites[`en_${b.type}_${enemyDir(b)}`], sx, sy); }
-  else { const z = b.elite ? 84 : 72; ctx.drawImage(sprites['en_' + b.type], sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
+    spr(img, sx - 10, sy - 16, TILE + 20, TILE + 20);
+  } else if (T.human) { if (b.elite) spr(sprites[`en_${b.type}_${enemyDir(b)}`], sx - 5, sy - 8, TILE + 10, TILE + 10); else drawTile(sprites[`en_${b.type}_${enemyDir(b)}`], sx, sy); }
+  else { const z = b.elite ? 84 : 72; spr(sprites['en_' + b.type], sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
 }
 function lvlColor(l) { const d = l - S.hero.lvl; return d <= -5 ? '#9a9677' : d >= 5 ? '#ff5a4a' : d >= 3 ? '#f0a040' : '#f0e68c'; }
 function draw(now) {
   const sp = (now - shake.t) / 260;
   const so = sp < 1 ? shake.mag * (1 - sp) : 0;
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (G3.on) ctx.clearRect(0, 0, cv.width, cv.height); else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
   ctx.save();
   if (so) ctx.translate((Math.random() * 2 - 1) * so, (Math.random() * 2 - 1) * so);
   drawScene(now);
@@ -3236,9 +3396,13 @@ function drawScene(now) {
   const flashing = (key) => { const t = anim.hit.get(key); if (!t) return 0; const p = 1 - (now - t) / 170; if (p <= 0) { anim.hit.delete(key); return 0; } return p; };
   const ox = h.x - HALF, oy = h.y - HALF;
   const hp0 = dpos('hero', h.x, h.y), camX = hp0.x - HALF, camY = hp0.y - HALF;
-  const sxy = (x, y) => [(x - camX) * TILE, (y - camY) * TILE];
+  const D3 = G3.on, VIS = D3 ? HALF + 4 : HALF + 1;
+  if (D3) { g3Camera(hp0.x + 0.5, hp0.y + 0.5); G3.pick.length = 0; }
+  const sxy = D3 ? g3sxy : (x, y) => [(x - camX) * TILE, (y - camY) * TILE];
+  // billboard at world tile (x, y) with 2D-style pixel offsets dx (right), dy (down) and lift (up)
+  const anchor = (x, y, o = {}) => { B3 = { x: x + 0.5 + (o.dx || 0) / TILE, z: y + 0.5 + (o.dz || 0) / TILE, lift: -(o.dy || 0) / TILE, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }; };
   const tx0 = Math.floor(camX), ty0 = Math.floor(camY);
-  for (let vy = 0; vy <= VIEW; vy++) for (let vx = 0; vx <= VIEW; vx++) {
+  if (!D3) for (let vy = 0; vy <= VIEW; vy++) for (let vx = 0; vx <= VIEW; vx++) {
     const wx = tx0 + vx, wy = ty0 + vy, [sx, sy] = sxy(wx, wy);
     if (!inb(wx, wy)) { drawTile(tileImg('mountains'), sx, sy); continue; }
     const t = MAP[wy][wx];
@@ -3248,7 +3412,7 @@ function drawScene(now) {
   for (const g of [W.entry, W.exit]) {
     if (!g || cheb(g, h) > HALF) continue;
     const [sx, sy] = sxy(g.x, g.y), to = gateAt(g.x, g.y), locked = to.i > W.L.i && h.lvl < to.min;
-    ctx.fillStyle = locked ? 'rgba(212,71,58,.42)' : 'rgba(240,230,140,.3)'; ctx.fillRect(sx, sy, TILE, TILE);
+    if (D3) g3Flat(g.x + 0.5, g.y + 0.5, 1, 1, { col: locked ? [0.83, 0.28, 0.23, 0.45] : [0.94, 0.9, 0.55, 0.35] }); else { ctx.fillStyle = locked ? 'rgba(212,71,58,.42)' : 'rgba(240,230,140,.3)'; ctx.fillRect(sx, sy, TILE, TILE); }
     const arrow = g === W.exit ? '→' : '←', col = locked ? '#ffb0a0' : '#f0e68c';
     const a1 = textSprite(arrow, 26, col, 4), a2 = textSprite(`${to.min}–${to.max}`, 14, col, 4);
     ctx.drawImage(a1, sx + TILE / 2 - a1.width / 2, sy + 26 - a1.height / 2); ctx.drawImage(a2, sx + TILE / 2 - a2.width / 2, sy + 56 - a2.height / 2);
@@ -3259,116 +3423,140 @@ function drawScene(now) {
     ctx.fillStyle = 'rgba(240,230,140,0.13)';
     for (let vy = 0; vy < VIEW; vy++) for (let vx = 0; vx < VIEW; vx++) {
       const wx = ox + vx, wy = oy + vy;
-      if (cheb({ x: wx, y: wy }, h) <= r && (wx !== h.x || wy !== h.y)) { const [rx, ry] = sxy(wx, wy); ctx.fillRect(rx, ry, TILE, TILE); }
+      if (cheb({ x: wx, y: wy }, h) <= r && (wx !== h.x || wy !== h.y)) { if (D3) g3Flat(wx + 0.5, wy + 0.5, 1, 1, { col: [0.94, 0.9, 0.55, 0.16] }); else { const [rx, ry] = sxy(wx, wy); ctx.fillRect(rx, ry, TILE, TILE); } }
     }
   }
   for (const b of S.boars) if (b.alive && b.windup) for (const c of b.windup.cells) {
     if (cheb(c, h) > HALF + 1) continue;
     const [wx, wy] = sxy(c.x, c.y), a = reduced ? 0.32 : 0.24 + 0.14 * Math.sin(now / 110);
+    if (D3) { g3Flat(c.x + 0.5, c.y + 0.5, 0.96, 0.96, { col: [0.86, 0.16, 0.12, a + 0.15] }); continue; }
     ctx.fillStyle = `rgba(220,40,30,${a.toFixed(3)})`; ctx.fillRect(wx, wy, TILE, TILE);
     ctx.strokeStyle = 'rgba(255,90,70,.9)'; ctx.lineWidth = 2; ctx.strokeRect(wx + 3, wy + 3, TILE - 6, TILE - 6);
   }
-  for (const b of S.boars) if (!b.alive && S.turn - b.diedAt < 20 && cheb(b, h) <= HALF) { const [sx, sy] = sxy(b.x, b.y); drawTile(sprites.grave, sx, sy); }
-  if (W.merchant && cheb(W.merchant, h) <= HALF) {
+  for (const b of S.boars) if (!b.alive && S.turn - b.diedAt < 20 && cheb(b, h) <= VIS) { if (D3) { anchor(b.x, b.y); spr(sprites.grave, 16, 30, 48, 48); B3 = null; continue; } const [sx, sy] = sxy(b.x, b.y); drawTile(sprites.grave, sx, sy); }
+  if (W.merchant && cheb(W.merchant, h) <= VIS) {
     const [sx, sy] = sxy(W.merchant.x, W.merchant.y);
-    drawTile(sprites.merchant, sx, sy);
+    if (D3) { anchor(W.merchant.x, W.merchant.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.merchant, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.merchant, sx, sy);
     ctx.fillStyle = '#f0c040'; ctx.strokeStyle = '#5a4210'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(sx + TILE - 14, sy + 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   for (const n of W.nodes || []) {
-    if (!nodeReady(n) || cheb(n, h) > HALF + 1) continue;
+    if (!nodeReady(n) || cheb(n, h) > VIS) continue;
+    if (D3) { anchor(n.x, n.y); spr(sprites['node_' + n.kind], 8, 10, 64, 64); B3 = null; continue; }
     const [sx, sy] = sxy(n.x, n.y); ctx.drawImage(sprites['node_' + n.kind], sx + 8, sy + 10, 64, 64);
   }
   for (const [pt, color] of [[W.portal, '#b98af0'], [W.leave, '#62a1f2']]) {
-    if (!pt || cheb(pt, h) > HALF + 1) continue;
+    if (!pt || cheb(pt, h) > VIS) continue;
     const [sx, sy] = sxy(pt.x, pt.y), cx = sx + TILE / 2, cy = sy + TILE / 2;
+    if (D3) g3Flat(pt.x + 0.5, pt.y + 0.5, 1.1, 1.1, { img: glowDot(color) });
     ctx.fillStyle = color; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(reduced ? 0 : now / 600); ctx.strokeStyle = color; ctx.lineWidth = 4;
     for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(0, 0, 12 + i * 9, i * 2.1, i * 2.1 + 3.6); ctx.stroke(); }
     ctx.restore();
   }
-  if (W.arena && cheb(W.arena, h) <= HALF + 1) {
-    const [sx, sy] = sxy(W.arena.x, W.arena.y); drawTile(sprites.hero_back_warrior, sx, sy);
+  if (W.arena && cheb(W.arena, h) <= VIS) {
+    const [sx, sy] = sxy(W.arena.x, W.arena.y); if (D3) { anchor(W.arena.x, W.arena.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.hero_back_warrior, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.hero_back_warrior, sx, sy);
     ctx.fillStyle = '#d4473a'; ctx.beginPath(); ctx.arc(sx + TILE - 14, sy + 14, 8, 0, Math.PI * 2); ctx.fill();
   }
-  if (npcHere() && cheb(NPC, h) <= HALF) {
+  if (npcHere() && cheb(NPC, h) <= VIS) {
     const [sx, sy] = sxy(NPC.x, NPC.y);
-    drawTile(sprites.img_1, sx, sy);
+    if (D3) { anchor(NPC.x, NPC.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.img_1, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.img_1, sx, sy);
     const mark = questMark();
     if (mark) ctx.drawImage(sprites[mark], sx + TILE - 30, sy + 2, 26, 26);
   }
   for (const b of S.boars) {
-    if (b.alive || cheb(b, h) > HALF + 1) continue;
+    if (b.alive || cheb(b, h) > VIS) continue;
     const t = anim.death.get(b.id); if (!t) continue;
     const pr = (now - t) / 450; if (pr >= 1) { anim.death.delete(b.id); continue; }
     const p = dpos(b.id, b.x, b.y), [sx, sy] = sxy(p.x, p.y);
+    if (D3) { anchor(p.x, p.y, { alpha: 1 - pr, soft: true, dy: pr * 10 }); drawEnemySprite(b, 0, 0); B3 = null; continue; }
     ctx.globalAlpha = 1 - pr; drawEnemySprite(b, sx, sy + pr * 10); ctx.globalAlpha = 1;
   }
   const tgt = targetBoar();
-  if (tgt && cheb(tgt, h) <= HALF + 1) {
+  if (tgt && cheb(tgt, h) <= VIS) {
     const p = dpos(tgt.id, tgt.x, tgt.y), [tx, ty] = sxy(p.x, p.y), pulse = reduced ? 1 : 1 + Math.sin(now / 160) * 0.08;
-    ctx.save(); ctx.strokeStyle = 'rgba(255,80,60,.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(tx + TILE / 2, ty + TILE - 12, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,80,60,.18)'; ctx.fill(); ctx.restore();
+    if (D3) g3Flat(p.x + 0.5, p.y + 0.6, 1.1 * pulse, 0.55 * pulse, { img: cached('ring', 64, 32, (x, c) => { c.__smooth = 1; x.strokeStyle = 'rgba(255,80,60,.95)'; x.lineWidth = 4; x.beginPath(); x.ellipse(32, 16, 28, 13, 0, 0, Math.PI * 2); x.stroke(); x.fillStyle = 'rgba(255,80,60,.2)'; x.fill(); }) });
+    else { ctx.save(); ctx.strokeStyle = 'rgba(255,80,60,.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(tx + TILE / 2, ty + TILE - 12, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,80,60,.18)'; ctx.fill(); ctx.restore(); }
   }
   let hovered = null;
   for (const b of S.boars) {
-    if (!b.alive || cheb(b, h) > HALF + 1) continue;
+    if (!b.alive || cheb(b, h) > VIS) continue;
     const T = ETYPES[b.type], p = dpos(b.id, b.x, b.y), [lx, ly] = lungeOff(b.id);
-    let [sx, sy] = sxy(p.x, p.y); sx += lx; sy += ly + bob(b.id % 97) + stepBob(b.id, b.x, b.y);
+    let [sx, sy] = sxy(p.x, p.y); const lift = bob(b.id % 97) + stepBob(b.id, b.x, b.y); sx += lx; sy += ly + lift;
+    if (D3) {
+      if ((b.elite || T.boss) && !reduced) { g3Bill(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), p.x + 0.5, p.y + 0.48, T.boss ? 1.9 : 1.6, T.boss ? 1.9 : 1.6, -0.2, { soft: true, alpha: 0.85 }); }
+      anchor(p.x, p.y, { dx: lx, dz: ly, dy: lift, flash: flashing(b.id) * 0.8 }); drawEnemySprite(b, 0, 0); B3 = null;
+      const [bx, by] = g3Project(p.x + 0.5, 0, p.y + 0.5); G3.pick.push({ b, x0: sx, x1: sx + TILE, y0: sy, y1: by, base: by });
+    } else {
     if ((b.elite || T.boss) && !reduced) { const a = T.boss ? 120 : 104; ctx.drawImage(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), sx + TILE / 2 - a / 2, sy + TILE / 2 - a / 2, a, a); }
     drawEnemySprite(b, sx, sy);
     const eflash = flashing(b.id);
     if (eflash) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, eflash * 0.9); drawEnemySprite(b, sx, sy); ctx.restore(); }
+    }
     if (b.elite) { ctx.fillStyle = '#f0c040'; ctx.beginPath(); ctx.moveTo(sx + TILE - 22, sy + 16); ctx.lineTo(sx + TILE - 16, sy + 26); ctx.lineTo(sx + TILE - 10, sy + 16); ctx.lineTo(sx + TILE - 13, sy + 22); ctx.lineTo(sx + TILE - 16, sy + 14); ctx.lineTo(sx + TILE - 19, sy + 22); ctx.closePath(); ctx.fill(); }
-    if (b.frozen > 0) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
+    if (b.frozen > 0 && !D3) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
+    if (b.frozen > 0 && D3) { const fz = textSprite(b.frost ? '❄' : '✦', 20, b.frost ? '#8fd3ff' : '#f0e68c', 3); ctx.drawImage(fz, sx + TILE / 2 - fz.width / 2, sy + 22); }
     if (b.dot) { ctx.fillStyle = b.dot.color; ctx.fillRect(sx + TILE - 14, sy + 16, 8, 8); }
     if (b.burning > 0) { ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.moveTo(sx + TILE - 24, sy + 24); ctx.lineTo(sx + TILE - 20, sy + 14); ctx.lineTo(sx + TILE - 16, sy + 24); ctx.fill(); }
-    if (b.blind > 0) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
+    if (b.blind > 0 && !D3) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
     if (b.windup) { ctx.font = '600 28px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText('!', sx + TILE / 2, sy + 12); ctx.fillStyle = '#ff4a3a'; ctx.fillText('!', sx + TILE / 2, sy + 12); }
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, sy + 4, TILE - 16, 8);
     ctx.fillStyle = T.boss ? T.color : b.elite ? '#f0c040' : '#d4473a'; ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
     const lv = textSprite(String(b.lvl), 15, lvlColor(b.lvl), 3); ctx.drawImage(lv, sx + 2, sy + 10);
-    if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); }
+    if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { if (D3) g3Flat(p.x + 0.5, p.y + 0.6, 1, 0.5, { col: [0.94, 0.9, 0.55, 0.45] }); else { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); } }
     if (hoverCell && hoverCell[0] === b.x - ox && hoverCell[1] === b.y - oy) hovered = b;
   }
+  if (D3) G3.pick.sort((a, b) => b.base - a.base);
   const [hlx, hly] = lungeOff('hero');
-  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + bob(0) + stepBob('hero', h.x, h.y);
-  ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + bob(0) + stepBob('hero', h.x, h.y)) + TILE - 16, 60, 18);
-  const hflash = flashing('hero');
-  const skinKey = (S.skin && S.skin !== 'classic') ? `hero_${h.dir}_${S.cls}_${S.skin}` : `hero_${h.dir}_${S.cls}`;
-  const heroImg = heroSprite(h.dir);
-  drawTile(heroImg, hx, hy);
-  if (hflash) { ctx.save(); ctx.globalAlpha = Math.min(1, hflash * 0.75); drawTile(silhouette(heroImg, '#ff3a20'), hx, hy); ctx.restore(); }
+  const hlift = bob(0) + stepBob('hero', h.x, h.y);
+  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + hlift;
+  const hflash = flashing('hero'), heroImg = heroSprite(h.dir);
+  if (D3) {
+    g3Flat(hp0.x + 0.5 + hlx / TILE, hp0.y + 0.6 + hly / TILE, 0.85, 0.32, { img: shadowImg() });
+    anchor(hp0.x, hp0.y, { dx: hlx, dz: hly, dy: hlift, flash: hflash * 0.7, fcol: [1, 0.23, 0.13] }); spr(heroImg, 0, 0, TILE, TILE); B3 = null;
+  } else {
+    ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + hlift) + TILE - 16, 60, 18);
+    drawTile(heroImg, hx, hy);
+    if (hflash) { ctx.save(); ctx.globalAlpha = Math.min(1, hflash * 0.75); drawTile(silhouette(heroImg, '#ff3a20'), hx, hy); ctx.restore(); }
+  }
   if (h.shield > 0) { ctx.strokeStyle = 'rgba(143,211,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, TILE / 2 - 4, 0, Math.PI * 2); ctx.stroke(); }
-  if (h.buffs.length) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
-  if (h.dot) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
+  if (h.buffs.length && !D3) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
+  if (h.dot && !D3) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
   if (h.rooted > 0) { ctx.strokeStyle = 'rgba(235,235,235,.75)'; ctx.lineWidth = 1.5; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(hx + TILE / 2 - Math.cos(a) * 34, hy + TILE / 2 - Math.sin(a) * 34); ctx.lineTo(hx + TILE / 2 + Math.cos(a) * 34, hy + TILE / 2 + Math.sin(a) * 34); ctx.stroke(); } ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, 18, 0, Math.PI * 2); ctx.stroke(); }
   // pet
   if (S.pet && S.pet.alive) {
     const pp = dpos('pet', S.pet.x, S.pet.y);
     const [px, py] = sxy(pp.x, pp.y);
+    if (D3) { g3Flat(pp.x + 0.5, pp.y + 0.6, 0.75, 0.28, { img: shadowImg() }); anchor(pp.x, pp.y, { alpha: 0.95 }); spr(sprites[PETS[S.pet.type].sprite], (TILE - 72) / 2, 10, 72, 72); B3 = null; }
+    else {
     ctx.save();
     ctx.globalAlpha = 0.92;
     ctx.drawImage(sprites[PETS[S.pet.type].sprite], px + (TILE - 72) / 2, py + 10 - (72 - 72), 72, 72);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = PETS[S.pet.type].color; ctx.lineWidth = 2; ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
     ctx.restore();
+    }
   }
   if (hoverCell) {
     const [vx, vy] = hoverCell, wx = ox + vx, wy = oy + vy;
     let col = 'rgba(240,230,140,.55)';
     if (tsk) col = cheb({ x: wx, y: wy }, h) <= skillRange(tsk) ? 'rgba(240,230,140,.95)' : 'rgba(212,71,58,.8)';
+    if (D3) { g3Flat(wx + 0.5, wy + 0.5, 0.96, 0.96, { col: tsk && cheb({ x: wx, y: wy }, h) > skillRange(tsk) ? [0.83, 0.28, 0.23, 0.4] : [0.94, 0.9, 0.55, 0.3] });
+      if (tsk && tsk.target === 'cell') g3Flat(wx + 0.5, wy + 0.5, 2 * tsk.aoe + 1, 2 * tsk.aoe + 1, { col: [1, 0.47, 0.16, 0.18] }); }
+    else {
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(vx * TILE + 1, vy * TILE + 1, TILE - 2, TILE - 2);
     if (tsk && tsk.target === 'cell') {
       const a = tsk.aoe; ctx.fillStyle = 'rgba(255,120,40,.18)';
       ctx.fillRect((vx - a) * TILE, (vy - a) * TILE, (2 * a + 1) * TILE, (2 * a + 1) * TILE);
+    }
     }
   }
   if (hoverCell && !hovered) {
     const wx = ox + hoverCell[0], wy = oy + hoverCell[1], to = inb(wx, wy) ? gateAt(wx, wy) : null, who = inb(wx, wy) ? npcAt(wx, wy) : null;
     const label = to ? `${to.name} · ${to.min}–${to.max} ур.${to.i > W.L.i && h.lvl < to.min ? ` · с ${to.min} ур.` : ''}` : who ? npcLabel(who, wx, wy) : null;
     if (label) {
-      const sx = hoverCell[0] * TILE, sy = hoverCell[1] * TILE;
+      const [sx, sy] = D3 ? sxy(wx, wy) : [hoverCell[0] * TILE, hoverCell[1] * TILE];
       ctx.font = '600 16px "PT Sans", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       const w = ctx.measureText(label).width + 12, cx = clamp(sx + TILE / 2, w / 2, cv.width - w / 2), ty = sy > 24 ? sy - 2 : sy + TILE + 22;
       ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22); ctx.fillStyle = '#f0e68c'; ctx.fillText(label, cx, ty);
@@ -3382,7 +3570,8 @@ function drawScene(now) {
     ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22);
     ctx.fillStyle = lvlColor(hovered.lvl); ctx.fillText(label, cx, ty);
   }
-  const bigBoss = S.boars.find((b) => b.alive && (ETYPES[b.type].boss || b.guardian || b.type === 'champion') && cheb(b, h) <= HALF + 1);
+  if (D3) { try { g3Render(); } catch (e) { console.error('3D off:', e); g3SetMode(false); } }
+  const bigBoss = S.boars.find((b) => b.alive && (ETYPES[b.type].boss || b.guardian || b.type === 'champion') && cheb(b, h) <= VIS);
   if (bigBoss) {
     const T = { ...ETYPES[bigBoss.type], name: ename(bigBoss), color: ETYPES[bigBoss.type].color || (bigBoss.type === 'champion' ? '#62a1f2' : '#f0c040') }, w = cv.width - 40;
     ctx.fillStyle = 'rgba(14,13,10,.85)'; ctx.fillRect(16, 10, w + 8, 34);
@@ -3441,6 +3630,7 @@ function loop(now) {
   const skip = drawCost > 26 ? 3 : drawCost > 13 ? 2 : 1;
   if (frameNo % skip === 0) {
     const t0 = performance.now();
+    if (G3.cv) G3.cv.style.display = G3.on && S ? 'block' : 'none';
     if (S) draw(now); else if (sprites.green) drawIdle();
     drawCost = drawCost * 0.9 + (performance.now() - t0) * 0.1;
   }
@@ -4223,6 +4413,7 @@ $('panel').addEventListener('input', (e) => { if (e.target.id === 'heroName') dr
 function syncAudioBtns() { $('sfxBtn').setAttribute('aria-pressed', String(OPTS.sfx)); $('musBtn').setAttribute('aria-pressed', String(OPTS.music)); }
 $('sfxBtn').addEventListener('click', () => { SFX.setSfx(!OPTS.sfx); syncAudioBtns(); });
 $('musBtn').addEventListener('click', () => { SFX.setMusic(!OPTS.music); syncAudioBtns(); });
+$('v3Btn').addEventListener('click', () => { g3SetMode(!G3.on); if (G3.on === false && OPTS.view3d === false && !G3.ok) log('3D недоступно на этом устройстве: оставлен 2D-вид.'); });
 syncAudioBtns();
 // Browsers only allow sound after the player interacts with the page.
 document.addEventListener('pointerdown', () => SFX.unlock());
@@ -4237,6 +4428,12 @@ document.querySelectorAll('nav.menu button').forEach((b) => b.addEventListener('
 // ---------- input ----------
 function cellFromEvent(e) {
   const r = cv.getBoundingClientRect();
+  if (G3.on && S && G3.inv) {
+    const px = (e.clientX - r.left) / r.width * G3.W, py = (e.clientY - r.top) / r.height * G3.H;
+    const hit = G3.pick.find((k) => px >= k.x0 && px <= k.x1 && py >= k.y0 && py <= k.y1);
+    const [gx, gz] = hit ? [hit.b.x + 0.5, hit.b.y + 0.5] : g3Ground(px, py);
+    return [Math.floor(gx) - S.hero.x + HALF, Math.floor(gz) - S.hero.y + HALF];
+  }
   const vx = Math.floor((e.clientX - r.left) / r.width * VIEW), vy = Math.floor((e.clientY - r.top) / r.height * VIEW);
   if (vx < 0 || vy < 0 || vx >= VIEW || vy >= VIEW) return null;
   return [vx, vy];
@@ -4414,6 +4611,7 @@ async function start(data) {
   importOldSave();
   const restored = migrate(data && data.state);
   $('loading').remove();
+  g3SetMode(OPTS.view3d !== false);
   if (restored) { S = restored; setWorld(S.loc); populate(); render(); }
   else { S = null; openPanel(Object.keys(roster().chars).length ? 'roster' : 'pick'); }
   requestAnimationFrame(loop);
