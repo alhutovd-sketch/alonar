@@ -335,6 +335,7 @@ details.help summary { border-radius: var(--r-s); }
     <summary>Управление</summary>
     <ul>
       <li>Обычные враги не нападают первыми: они бродят, пока вы их не ударите. Боссы и мини-боссы атакуют, как только вы зайдёте в их радиус, а в подземельях и на арене враги нападают сразу.</li>
+      <li>Автоприцел: враг, которого вы бьёте или на которого нажали, отмечен красным кольцом. Навыки по нажатию сразу летят в него, а если его нет рядом — в ближайшего врага, который с вами дерётся. <kbd>Tab</kbd> переключает цель, <kbd>Esc</kbd> сбрасывает.</li>
       <li>Игра идёт в реальном времени: враги двигаются и бьют сами, пока открыто окно — мир стоит. Удерживайте стрелку или <kbd>WASD</kbd>, чтобы идти; нажмите на врага, чтобы подойти и атаковать его, пока он жив. Перезарядки навыков указаны в секундах.</li>
       <li>Тап по клетке: идти туда. Тап по врагу: подойти и атаковать оружием. Наведите на врага, чтобы увидеть имя и уровень. Тап по себе: пропустить ход.</li>
       <li>Навык: нажмите на ячейку (или <kbd>1</kbd>–<kbd>0</kbd>), потом на цель. <kbd>Esc</kbd> отменяет.</li>
@@ -2817,8 +2818,8 @@ function useSkillCore(i, wx, wy) {
     const b = boarAt(wx, wy);
     if (!b) { log('Выберите врага в пределах досягаемости.'); render(); return; }
     if (cheb(b, h) > skillRange(sk)) { log(`Слишком далеко для «${sk.name}».`); render(); return; }
-    targeting = null; stopWalk(); face(b);
-    hitEnemy(b, sk);
+    targeting = null; stopWalk(); face(b); curTarget = b.id;
+    fxDelay = shoot(h, b, sk); try { hitEnemy(b, sk); } finally { fxDelay = 0; }
   } else if (sk.target === 'cell') {
     if (cheb({ x: wx, y: wy }, h) > skillRange(sk)) { log(`Слишком далеко для «${sk.name}».`); render(); return; }
     targeting = null; face({ x: wx, y: wy });
@@ -2826,9 +2827,12 @@ function useSkillCore(i, wx, wy) {
       if (passable(wx, wy) && !occupied(wx, wy)) { h.x = wx; h.y = wy; float(h.x, h.y, sk.name, '#8fd3ff'); }
       else log('Туда нельзя переместиться.');
     } else {
-      for (let y = wy - sk.aoe; y <= wy + sk.aoe; y++) for (let x = wx - sk.aoe; x <= wx + sk.aoe; x++) flash(x, y, icon);
+      fxDelay = shoot(h, { x: wx, y: wy }, sk);
       const hit = S.boars.filter((b) => b.alive && cheb(b, { x: wx, y: wy }) <= sk.aoe);
-      hit.forEach((b) => hitEnemy(b, sk));
+      try {
+        for (let y = wy - sk.aoe; y <= wy + sk.aoe; y++) for (let x = wx - sk.aoe; x <= wx + sk.aoe; x++) flash(x, y, icon);
+        hit.forEach((b) => hitEnemy(b, sk));
+      } finally { fxDelay = 0; }
       if (!hit.length) log(`«${sk.name}» не задел ни одного врага.`);
     }
   } else {
@@ -2879,6 +2883,8 @@ function selectSkill(i) {
   if (targeting === i) { targeting = null; render(); return; }
   if (!canUse(i)) { targeting = null; return; }
   if (skills()[i].target === 'self') { useSkill(i); return; }
+  { const sk = skills()[i]; if (!sk.blink) { const t = pickTarget(skillRange(sk)); if (t) { targeting = null; useSkill(i, t.x, t.y); return; }
+      const cur = targetBoar(); if (cur) log(`Цель слишком далеко для «${sk.name}»: подойдите или выберите врага на поле.`); } }
   targeting = i; render();
 }
 
@@ -2951,7 +2957,7 @@ function onCell(wx, wy) {
   stopWalk();
   if (wx === h.x && wy === h.y) { wait(); return; }
   const b = boarAt(wx, wy);
-  if (b) { if (cheb(b, h) <= weaponRange()) attack(b); else startWalk(wx, wy, 'attack', b.id); return; }
+  if (b) { curTarget = b.id; if (cheb(b, h) <= weaponRange()) attack(b); else startWalk(wx, wy, 'attack', b.id); return; }
   const who = npcAt(wx, wy);
   if (who) { if (cheb({ x: wx, y: wy }, h) <= 1) interact(who, wx, wy); else startWalk(wx, wy, 'talk'); return; }
   if (gateAt(wx, wy) && cheb({ x: wx, y: wy }, h) <= 1) { tryGate(wx, wy); return; }
@@ -2960,14 +2966,39 @@ function onCell(wx, wy) {
 }
 
 // ---------- effects ----------
-function float(x, y, text, color, o = {}) { fx.push({ k: 't', x, y, text, color, t: performance.now(), size: o.size || 22, pop: !!o.pop, jx: o.pop && !reduced ? (Math.random() * 2 - 1) * 12 : 0, life: o.life || 900 }); }
+function float(x, y, text, color, o = {}) { fx.push({ k: 't', x, y, text, color, t: performance.now() + fxDelay, size: o.size || 22, pop: !!o.pop, jx: o.pop && !reduced ? (Math.random() * 2 - 1) * 12 : 0, life: o.life || 900 }); }
 // Damage dealt by the hero: bigger for crits, combos and heavy hits; pops in, then rises.
 function dmgFloat(b, dmg, o = {}) {
   const big = dmg >= b.max * 0.25, size = o.combo ? 36 : o.crit ? 34 : big ? 30 : 26;
   const color = o.combo ? '#ffd24a' : o.react ? '#ffb070' : o.crit ? '#fff07a' : '#ffffff';
   float(b.x, b.y, (o.crit ? 'КРИТ ' : '') + fmt(dmg), color, { size, pop: true, life: 1150 });
 }
-function flash(x, y, icon) { fx.push({ k: 'i', x, y, icon, t: performance.now() }); }
+function flash(x, y, icon) { fx.push({ k: 'i', x, y, icon, t: performance.now() + fxDelay }); }
+// ---------- auto-target ----------
+// The current target is the enemy you last hit or clicked; Tab cycles through visible enemies. A skill pressed without a
+// click fires at the current target, or else at the nearest enemy fighting you, or else at the nearest enemy in range.
+let curTarget = null, fxDelay = 0;
+const targetBoar = () => (S && curTarget != null ? S.boars.find((b) => b.id === curTarget && b.alive) : null) || null;
+function pickTarget(range) {
+  const h = S.hero, cur = targetBoar();
+  if (cur && cheb(cur, h) <= range) return cur;
+  const c = S.boars.filter((b) => b.alive && cheb(b, h) <= range && cheb(b, h) <= HALF + 1)
+    .sort((a, b) => (hostile(b) - hostile(a)) || (cheb(a, h) - cheb(b, h)) || (a.hp / a.max - b.hp / b.max));
+  return c[0] || null;
+}
+function cycleTarget() {
+  const h = S.hero, list = S.boars.filter((b) => b.alive && cheb(b, h) <= HALF).sort((a, b) => cheb(a, h) - cheb(b, h) || a.id - b.id);
+  if (!list.length) { curTarget = null; render(); return; }
+  const i = list.findIndex((b) => b.id === curTarget); const t = list[(i + 1) % list.length]; curTarget = t.id;
+  float(t.x, t.y - 0.7, 'цель', '#ff6a4a'); render();
+}
+// A visible projectile from the hero to the target; hit effects are delayed until it lands.
+function shoot(from, to, sk) {
+  const d = cheb(from, to); if (d < 2 || reduced) return 0;
+  const ms = Math.min(320, 70 + d * 45), el = ELEM[skillElem(sk)];
+  fx.push({ k: 'p', x: from.x, y: from.y, x1: to.x, y1: to.y, icon: sk.weapon ? null : fxKey(sk), color: el ? el.glow : '#ffe0a0', t: performance.now(), life: ms });
+  return ms;
+}
 
 // ---------- achievements ----------
 const ACH = [
@@ -3278,6 +3309,12 @@ function drawScene(now) {
     const p = dpos(b.id, b.x, b.y), [sx, sy] = sxy(p.x, p.y);
     ctx.globalAlpha = 1 - pr; drawEnemySprite(b, sx, sy + pr * 10); ctx.globalAlpha = 1;
   }
+  const tgt = targetBoar();
+  if (tgt && cheb(tgt, h) <= HALF + 1) {
+    const p = dpos(tgt.id, tgt.x, tgt.y), [tx, ty] = sxy(p.x, p.y), pulse = reduced ? 1 : 1 + Math.sin(now / 160) * 0.08;
+    ctx.save(); ctx.strokeStyle = 'rgba(255,80,60,.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(tx + TILE / 2, ty + TILE - 12, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,80,60,.18)'; ctx.fill(); ctx.restore();
+  }
   let hovered = null;
   for (const b of S.boars) {
     if (!b.alive || cheb(b, h) > HALF + 1) continue;
@@ -3369,6 +3406,14 @@ function drawScene(now) {
   for (let i = fx.length - 1; i >= 0; i--) {
     const e = fx[i], age = now - e.t, life = e.k === 'i' ? 380 : (e.life || 900);
     if (age > life) { fx.splice(i, 1); continue; }
+    if (age < 0) continue;   // waits for its projectile to land
+    if (e.k === 'p') {
+      const q = age / life, [ax, ay] = sxy(e.x, e.y), [bx, by] = sxy(e.x1, e.y1), px = ax + (bx - ax) * q + TILE / 2, py = ay + (by - ay) * q + TILE / 2 - Math.sin(Math.PI * q) * 18;
+      const gd = glowDot(e.color); ctx.drawImage(gd, px - 22, py - 22, 44, 44);
+      if (e.icon && sprites[e.icon]) ctx.drawImage(sprites[e.icon], px - 18, py - 18, 36, 36);
+      else { const ang = Math.atan2(by - ay, bx - ax); ctx.save(); ctx.translate(px, py); ctx.rotate(ang); ctx.fillStyle = '#f4e6c0'; ctx.fillRect(-16, -1.5, 26, 3); ctx.fillStyle = '#c8c8d0'; ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(6, -5); ctx.lineTo(6, 5); ctx.fill(); ctx.restore(); }
+      continue;
+    }
     const [sx, sy] = sxy(e.x, e.y), p = age / life;
     if (e.k === 'i') {
       const img = sprites[e.icon]; if (!img) continue;
@@ -4215,7 +4260,8 @@ document.addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.tagName === 'INPUT') return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (k === 'Escape') { if (panel) closePanel(); else { targeting = null; stopWalk(); render(); } return; }
+  if (k === 'Escape') { if (panel) closePanel(); else { targeting = null; curTarget = null; stopWalk(); render(); } return; }
+  if (k === 'Tab' && S && !panel) { e.preventDefault(); cycleTarget(); return; }
   if (panel === 'pick' || panel === 'roster') return;
   if (PANEL_KEYS[k]) { e.preventDefault(); if (panel === PANEL_KEYS[k]) closePanel(); else openPanel(PANEL_KEYS[k]); return; }
   if (panel) return;
