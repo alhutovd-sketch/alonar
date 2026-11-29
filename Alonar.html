@@ -324,6 +324,9 @@ details.help summary { border-radius: var(--r-s); }
       <li>Клавиатура: <kbd>W A S D</kbd> или стрелки, <kbd>Q E Z C</kbd> по диагонали, <kbd>Пробел</kbd> ждать.</li>
       <li><kbd>I</kbd> инвентарь, <kbd>P</kbd> персонаж, <kbd>T</kbd> таланты, <kbd>K</kbd> ремесло, <kbd>J</kbd> задания, <kbd>M</kbd> карта.</li>
       <li>Мини-боссы светятся золотом и носят корону: втрое больше здоровья, в ярости бьют сильнее. Большие боссы живут в своих логовах и возвращаются через 120 ходов.</li>
+      <li>Замах: мини-боссы и боссы иногда готовят сокрушительный удар (×2,2, не уклониться), а клетки под ударом горят красным. Уйдите с них или оглушите и заморозьте врага, чтобы сорвать замах.</li>
+      <li>Реакции: <b>раскол</b> (оружием по замороженному, ×1,6), <b>таяние</b> (огнём по замороженному, ×1,5), <b>пар</b> (льдом по горящему: враг ослеплён и бьёт мимо), <b>взрыв яда</b> (огнём по отравленному: весь яд сразу и по соседям), <b>свет против нежити</b> (×1,5), <b>по беззащитному</b> (оружием по оглушённому, ×1,3), <b>открытая рана</b> (по кровоточащему или отравленному, +20%).</li>
+      <li>Повадки врагов: волки сильнее стаей, пауки опутывают паутиной, лучники и культисты отходят, скелеты могут собраться снова (огонь и свет не дают), а оружие иногда проходит сквозь призраков.</li>
       <li>Звёзды вещи от 1★ до 5★: каждая +15% к её числам. Заточка в ремесле добавляет звезду.</li>
       <li>Подземелья: фиолетовый портал в деревне и в лагере каждой земли. Три волны врагов и страж, в сундуке бывают реликвии, которые нельзя купить или скрафтить.</li>
       <li>Арена: распорядитель в деревне. Бой один на один с бойцом случайного класса, награда растёт с серией побед.</li>
@@ -1966,14 +1969,65 @@ function wander(b) {
   const nx = b.x + dx, ny = b.y + dy;
   if (enemyCanEnter(nx, ny) && cheb({ x: nx, y: ny }, { x: b.hx, y: b.hy }) <= (ETYPES[b.type].leash || 4)) { b.x = nx; b.y = ny; }
 }
-function enemyAttack(b) {
+// ---------- combat: telegraphed blows, elemental reactions, enemy traits ----------
+// Elites, guardians and bosses sometimes wind up a heavy blow: the cells it will hit glow red for one turn.
+// Step out, or stun/freeze the enemy to break it. A blow that lands hits for x2.2 and cannot be dodged.
+const canWindup = (b, T) => !!(b.elite || T.boss || b.guardian);
+function startWindup(b, h, reach, d) {
+  const cells = [], add = (x, y) => { if (inb(x, y)) cells.push({ x, y }); };
+  let kind;
+  if (reach > 1 && d > 1) { add(h.x, h.y); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) add(h.x + dx, h.y + dy); kind = 'залп по площади'; }
+  else if (Math.random() < 0.55) { for (const [dx, dy] of DIRS8) add(b.x + dx, b.y + dy); kind = 'круговой удар'; }
+  else { const sx = Math.sign(h.x - b.x), sy = Math.sign(h.y - b.y); for (let k = 1; k <= 3; k++) add(b.x + sx * k, b.y + sy * k); kind = 'таранный удар'; }
+  b.windup = { cells, kind };
+  float(b.x, b.y - 0.45, 'замах!', '#ff4a3a'); SFX.play('wave');
+  log(`${ename(b)} готовит ${kind}! Уйдите с красных клеток или оглушите врага.`);
+}
+function resolveWindup(b, h) {
+  const w = b.windup; b.windup = null; b.wcd = 4 + rint(0, 2);
+  for (const c of w.cells) burst(c.x, c.y, '#ff5a3a', 5, 1.4, 420);
+  if (w.cells.some((c) => c.x === h.x && c.y === h.y)) enemyAttack(b, true);
+  else { float(b.x, b.y - 0.35, 'мимо!', '#c8c4a0'); log(`${ename(b)}: ${w.kind} уходит в пустоту.`); }
+}
+// Ranged bandits and cultists step back when you close in, then shoot again.
+function retreat(b, h) {
+  const d = cheb(b, h); let best = null;
+  for (const [dx, dy] of DIRS8) { const nx = b.x + dx, ny = b.y + dy; if (enemyCanEnter(nx, ny) && cheb({ x: nx, y: ny }, h) > d) { best = [nx, ny]; break; } }
+  if (!best) return false;
+  b.x = best[0]; b.y = best[1]; float(b.x, b.y - 0.35, 'отходит', '#c8c4a0'); return true;
+}
+const UNDEAD = new Set(['skeleton', 'ghost', 'lich', 'abysslord', 'eternalguard']);
+const TRAITS = { wolf: 'стая: бьёт сильнее рядом с другими волками', spider: 'опутывает паутиной', arachna: 'опутывает паутиной',
+  bandit: 'отходит и стреляет', cultist: 'отходит и проклинает', skeleton: 'может собраться снова', ghost: 'оружие иногда проходит насквозь' };
+// Reactions: what this hit does to an enemy already frozen, stunned, burning, poisoned or bleeding.
+function reactTo(b, sk, el) {
+  const say = (t, c) => { float(b.x, b.y - 0.6, t, c); };
+  const iced = b.frozen > 0 && b.frost;
+  if (iced && el === 'fire') { b.frozen = 0; b.frost = 0; say('таяние ×1.5', '#ffb070'); burst(b.x, b.y, '#bfe8ff', 14, 2); return { mult: 1.5, name: 'таяние' }; }
+  if (iced && sk.weapon) { b.frozen = 0; b.frost = 0; say('раскол ×1.6', '#bfe8ff'); burst(b.x, b.y, '#dff4ff', 20, 2.6); return { mult: 1.6, name: 'раскол' }; }
+  if (el === 'frost' && b.burning > 0) { b.burning = 0; b.blind = 3; say('пар: ослеплён', '#e8e8e8'); burst(b.x, b.y, '#e8f0f8', 16, 1.2, 900); return { mult: 1.2, name: 'пар' }; }
+  if (el === 'fire' && b.dot && b.dot.color === '#9fe070') {
+    const boom = b.dot.dmg * b.dot.turns; b.dot = null; say(`взрыв яда +${boom}`, '#c8f060'); burst(b.x, b.y, '#9fe070', 26, 3.2, 700);
+    for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; float(o.x, o.y, `−${sp}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
+    return { mult: 1, extra: boom, name: 'взрыв яда' };
+  }
+  if (el === 'holy' && UNDEAD.has(b.type)) { say('свет жжёт ×1.5', '#ffe27a'); return { mult: 1.5, name: 'свет против нежити' }; }
+  if (sk.weapon && b.frozen > 0 && !b.frost) { say('по беззащитному ×1.3', '#f0e68c'); return { mult: 1.3, name: 'по беззащитному' }; }
+  if (sk.weapon && b.dot) { say('открытая рана +20%', '#ff8a7a'); return { mult: 1.2, name: 'открытая рана' }; }
+  return null;
+}
+function enemyAttack(b, heavy) {
   const h = S.hero, T = ETYPES[b.type];
   if (T.range && cheb(b, h) > 1) flash(h.x, h.y, 'fx_ranger_aimed'); else animLunge(b.id, h.x - b.x, h.y - b.y);
   let charge = false;
   const chargeEvery = T.charge || (b.type === 'champion' && (b.cls === 'robber' || b.cls === 'ranger') ? 3 : 0);
   if (chargeEvery) { b.atk = (b.atk || 0) + 1; charge = b.atk % chargeEvery === 0; }
-  if (Math.random() * 100 < dodgeChance()) { log(`Вы увернулись: ${ename(b).toLowerCase()} промахнулся.`); float(h.x, h.y, 'уклон', '#9a9677'); return; }
-  const mult = (b.elite ? 1.25 : 1) * (b.elite && b.hp < b.max * 0.3 ? 1.4 : 1) * (charge ? 2 : 1) * (b.tdm || 1) * (inTier('frenzy') && b.hp < b.max * 0.5 ? 1.35 : 1);
+  if (b.blind > 0) { float(h.x, h.y, 'промах', '#c8c4a0'); log(`${ename(b)} ослеплён паром и бьёт мимо.`); return; }
+  if (!heavy && Math.random() * 100 < dodgeChance()) { log(`Вы увернулись: ${ename(b).toLowerCase()} промахнулся.`); float(h.x, h.y, 'уклон', '#9a9677'); return; }
+  const pack = b.type === 'wolf' ? Math.min(3, S.boars.filter((o) => o !== b && o.alive && o.type === 'wolf' && cheb(o, h) <= 1).length) : 0;
+  if (pack) float(b.x, b.y - 0.35, `стая +${15 * pack}%`, '#c8a070');
+  if (heavy) { float(h.x, h.y - 0.4, 'сокрушительный удар', '#ff4a3a'); log(`${ename(b)} обрушивает сокрушительный удар!`); }
+  const mult = (heavy ? 2.2 : 1) * (1 + 0.15 * pack) * (b.elite ? 1.25 : 1) * (b.elite && b.hp < b.max * 0.3 ? 1.4 : 1) * (charge ? 2 : 1) * (b.tdm || 1) * (inTier('frenzy') && b.hp < b.max * 0.5 ? 1.35 : 1);
   if (charge) log(b.type === 'champion' ? `${ename(b)} бьёт в уязвимое место!` : `${T.name} таранит с разбега!`);
   let dmg = Math.max(1, Math.round((rint(T.dmg[0], T.dmg[1]) + T.dmg[2] * b.lvl) * mult * (1 - armor() / 100)));
   if (h.shield > 0) {
@@ -1989,6 +2043,7 @@ function enemyAttack(b) {
     log(`${ename(b)} ${b.lvl} ур. ${T.verb}: −${dmg} HP.`); float(h.x, h.y, `−${dmg}`, '#ff6b5b');
     if (cls().res === 'rage') gainRes(Math.round(dmg * 1.5 * 100 / maxHp() * 2) + 2);
     if (T.poison && !h.dot) { h.dot = { dmg: Math.round(2 + 1.5 * b.lvl), turns: 3 }; log('Вы отравлены.'); }
+    if ((b.type === 'spider' || b.type === 'arachna') && !h.rooted && Math.random() < 0.25) { h.rooted = 2; float(h.x, h.y + 0.35, 'паутина', '#e8e8e8'); log('Вас опутала паутина: следующий ход не сойти с места. Атаковать и колдовать можно.'); }
     if (inTier('venom') && !h.dot) { h.dot = { dmg: Math.round(2 + 1.2 * b.lvl), turns: 3 }; log('Вы отравлены.'); }
     if (inTier('vampiric') && b.alive) { const g = Math.min(b.max - b.hp, Math.round(dmg * 0.4)); if (g > 0) { b.hp += g; float(b.x, b.y, `+${g}`, '#c0304a'); } }
   }
@@ -1999,6 +2054,11 @@ function questFits(q, b) {
 }
 const curQuest = () => QUESTS[S.quest.i] || BOUNTY;
 function killEnemy(b) {
+  if (b.type === 'skeleton' && !b.revived && !b.minion && b.lastElem !== 'holy' && b.lastElem !== 'fire' && Math.random() < 0.5) {
+    b.revived = 1; b.hp = Math.round(b.max * 0.4); b.frozen = Math.max(b.frozen, 2); b.frost = 0; b.dot = null; b.windup = null;
+    float(b.x, b.y - 0.35, 'собирается!', '#d8d8c0'); log('Кости скелета со скрипом собираются обратно! Добейте его. Огонь и свет не дают нежити подняться.');
+    return;
+  }
   const h = S.hero, T = ETYPES[b.type]; b.alive = false; b.diedAt = S.turn; b.dot = null; h.kills++;
   if (!reduced) anim.death.set(b.id, performance.now());
   burst(b.x, b.y, T.boss ? (T.color || '#f0c040') : b.elite ? '#f0c040' : '#b0a890', T.boss ? 40 : b.elite ? 24 : 14, T.boss ? 3.4 : 2.4, 800);
@@ -2133,10 +2193,15 @@ function endTurn() {
       if (b.hp <= 0) { killEnemy(b); continue; }
       if (!b.dot.turns) b.dot = null;
     }
+    if (b.burning > 0) b.burning--;
+    if (b.blind > 0) b.blind--;
     if (b.frozen > 0) { b.frozen--; continue; }
     if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${g}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
     const reach = b.type === 'champion' ? (RANGED_CLS.has(b.cls) ? 3 : 1) : (T.range || 1);
     let d = cheb(b, h);
+    if (b.windup) { resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
+    if (canWindup(b, T) && (d <= 1 || (reach > 1 && d <= reach)) && (b.wcd = (b.wcd || 0) - 1) <= 0 && Math.random() < 0.4) { startWindup(b, h, reach, d); continue; }
+    if (d <= 1 && (b.type === 'bandit' || b.type === 'cultist') && !b.elite && Math.random() < 0.5 && retreat(b, h)) continue;
     if (d <= reach) { enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
     if (d <= (b.aggro || T.aggro)) {
       for (let s = 0; s < (T.speed || 1) + (inTier('swift') ? 1 : 0); s++) { if (b.hunt) huntStep(b, h); else stepToward(b, h); d = cheb(b, h); if (d <= reach) break; }
@@ -2148,6 +2213,7 @@ function endTurn() {
     if (h.hp <= 0) die();
   }
   if (!S) return;
+  if (h.rooted > 0) h.rooted--;
   S.boars.push(...spawned);
   S.boars = S.boars.filter((b) => b.alive || !b.minion).map((b) => {
     if (b.alive || W.L.inst) return b;
@@ -2228,18 +2294,23 @@ function hitEnemy(b, sk) {
   animHit(b.id); SFX.play(sk.weapon ? 'hit' : 'spell');
   burst(b.x, b.y, sk.school === 'frost' ? '#8fd3ff' : sk.school === 'fire' ? '#ff8a3a' : sk.weapon ? '#ffe0a0' : '#c8a0ff', 8);
   if (cheb(b, S.hero) <= 1 && sk.target === 'enemy') animLunge('hero', b.x - S.hero.x, b.y - S.hero.y);
+  if (b.type === 'ghost' && sk.weapon && !sk.holy && Math.random() < 0.3) { float(b.x, b.y, 'сквозь', '#c8d8f0'); log('Оружие проходит сквозь призрака. Магия и свет бьют наверняка.'); flash(b.x, b.y, sprite); return; }
+  const el = skillElem(sk); b.lastElem = el;
   if (sk.weapon || sk.dmg) {
     const r = rollDamage(sk);
     let armorPct = (T.armor || 0) + (b.tarm || 0) + (b.elite ? 5 : 0) + (b.type === 'champion' && (b.cls === 'warrior' || b.cls === 'paladin') ? 15 : 0);
     if (sk.pierce) armorPct = Math.max(0, armorPct - sk.pierce);
     let dmg = Math.max(1, Math.round(r.dmg * (1 - armorPct / 100)));
     if (sk.execute && b.hp < b.max * sk.execute / 100) { dmg = Math.round(dmg * 1.5); float(b.x, b.y - 0.6, 'добивание', '#f0a040'); }
+    const re = reactTo(b, sk, el);
+    if (re) { dmg = Math.round(dmg * re.mult) + (re.extra || 0); S.stats.reactions = (S.stats.reactions || 0) + 1; }
     b.hp -= dmg;
     float(b.x, b.y, (r.crit ? 'крит −' : '−') + dmg, r.crit ? '#f0e68c' : '#ffffff');
     if (sk.weapon && cls().res === 'rage' && sk.id === 'strike') gainRes(12);
     const ls = (sk.lifesteal || 0) + talentGlobal('lifesteal') + setSum('lifesteal'); if (ls) heal(dmg * ls / 100);
   }
   flash(b.x, b.y, sprite);
+  if (el === 'fire' && b.hp > 0) b.burning = 3;
   if (b.hp <= 0) { killEnemy(b); return; }
   if (sk.knockback && b.alive) {
     const kdx = Math.sign(b.x - S.hero.x) || 1, kdy = Math.sign(b.y - S.hero.y);
@@ -2256,6 +2327,7 @@ function hitEnemy(b, sk) {
     const st2 = T.boss ? Math.max(1, st - 1) : st;
     b.frozen = Math.max(b.frozen, st2); b.frost = sk.frost ? 1 : 0;
     float(b.x, b.y - 0.35, sk.frost ? 'заморожен' : 'оглушён', sk.frost ? '#8fd3ff' : '#f0e68c');
+    if (b.windup) { b.windup = null; b.wcd = 3; float(b.x, b.y - 0.7, 'замах сорван', '#86c86e'); log(`Вы сорвали замах: ${ename(b).toLowerCase()} не успевает ударить.`); }
   }
   if (sk.dot) {
     let dmg = (sk.dot[0] * lvlMult() + attr(sk.scale || 'STR') / 5) * power(sk);
@@ -2418,6 +2490,7 @@ function stepWalk() {
   const [nx, ny] = path[0];
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (occupied(nx, ny) || !passable(nx, ny)) { stopWalk(); render(); return; }
+  if (h.rooted > 0) { stopWalk(); log('Вы опутаны паутиной: сделайте ход на месте (пробел) или атакуйте.'); render(); return; }
   setDir(nx - h.x, ny - h.y); h.x = nx; h.y = ny;
   const deathsBefore = S.deaths;
   endTurn();
@@ -2437,6 +2510,7 @@ function tryStep(dx, dy) {
   if (who) { interact(who, nx, ny); return; }
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (!passable(nx, ny)) { render(); return; }
+  if (h.rooted > 0) { float(h.x, h.y, 'опутан', '#e8e8e8'); log('Вы вырываетесь из паутины и теряете ход.'); endTurn(); return; }
   h.x = nx; h.y = ny; endTurn();
 }
 function wait() { stopWalk(); targeting = null; log('Вы переводите дух.'); endTurn(); }
@@ -2694,6 +2768,12 @@ function drawScene(now) {
       if (cheb({ x: wx, y: wy }, h) <= r && (wx !== h.x || wy !== h.y)) { const [rx, ry] = sxy(wx, wy); ctx.fillRect(rx, ry, TILE, TILE); }
     }
   }
+  for (const b of S.boars) if (b.alive && b.windup) for (const c of b.windup.cells) {
+    if (cheb(c, h) > HALF + 1) continue;
+    const [wx, wy] = sxy(c.x, c.y), a = reduced ? 0.32 : 0.24 + 0.14 * Math.sin(now / 110);
+    ctx.fillStyle = `rgba(220,40,30,${a.toFixed(3)})`; ctx.fillRect(wx, wy, TILE, TILE);
+    ctx.strokeStyle = 'rgba(255,90,70,.9)'; ctx.lineWidth = 2; ctx.strokeRect(wx + 3, wy + 3, TILE - 6, TILE - 6);
+  }
   for (const b of S.boars) if (!b.alive && S.turn - b.diedAt < 20 && cheb(b, h) <= HALF) { const [sx, sy] = sxy(b.x, b.y); drawTile(sprites.grave, sx, sy); }
   if (W.merchant && cheb(W.merchant, h) <= HALF) {
     const [sx, sy] = sxy(W.merchant.x, W.merchant.y);
@@ -2743,6 +2823,9 @@ function drawScene(now) {
     if (b.elite) { ctx.fillStyle = '#f0c040'; ctx.beginPath(); ctx.moveTo(sx + TILE - 22, sy + 16); ctx.lineTo(sx + TILE - 16, sy + 26); ctx.lineTo(sx + TILE - 10, sy + 16); ctx.lineTo(sx + TILE - 13, sy + 22); ctx.lineTo(sx + TILE - 16, sy + 14); ctx.lineTo(sx + TILE - 19, sy + 22); ctx.closePath(); ctx.fill(); }
     if (b.frozen > 0) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
     if (b.dot) { ctx.fillStyle = b.dot.color; ctx.fillRect(sx + TILE - 14, sy + 16, 8, 8); }
+    if (b.burning > 0) { ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.moveTo(sx + TILE - 24, sy + 24); ctx.lineTo(sx + TILE - 20, sy + 14); ctx.lineTo(sx + TILE - 16, sy + 24); ctx.fill(); }
+    if (b.blind > 0) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
+    if (b.windup) { ctx.font = '600 28px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText('!', sx + TILE / 2, sy + 12); ctx.fillStyle = '#ff4a3a'; ctx.fillText('!', sx + TILE / 2, sy + 12); }
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, sy + 4, TILE - 16, 8);
     ctx.fillStyle = T.boss ? T.color : b.elite ? '#f0c040' : '#d4473a'; ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
     ctx.font = '600 15px "Pixelify Sans", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -2760,6 +2843,7 @@ function drawScene(now) {
   if (h.shield > 0) { ctx.strokeStyle = 'rgba(143,211,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, TILE / 2 - 4, 0, Math.PI * 2); ctx.stroke(); }
   if (h.buffs.length) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
   if (h.dot) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
+  if (h.rooted > 0) { ctx.strokeStyle = 'rgba(235,235,235,.75)'; ctx.lineWidth = 1.5; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(hx + TILE / 2 - Math.cos(a) * 34, hy + TILE / 2 - Math.sin(a) * 34); ctx.lineTo(hx + TILE / 2 + Math.cos(a) * 34, hy + TILE / 2 + Math.sin(a) * 34); ctx.stroke(); } ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, 18, 0, Math.PI * 2); ctx.stroke(); }
   // pet
   if (S.pet && S.pet.alive) {
     const pp = dpos('pet', S.pet.x, S.pet.y);
@@ -2793,7 +2877,7 @@ function drawScene(now) {
   }
   if (hovered) {
     const [sx, sy] = sxy(hovered.x, hovered.y), T = ETYPES[hovered.type];
-    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${hovered.hp}/${hovered.max}`;
+    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${hovered.hp}/${hovered.max}${hovered.windup ? ' · ЗАМАХ!' : TRAITS[hovered.type] ? ' · ' + TRAITS[hovered.type] : ''}`;
     ctx.font = '600 16px "PT Sans", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     const w = ctx.measureText(label).width + 12, cx = clamp(sx + TILE / 2, w / 2, cv.width - w / 2), ty = sy > 24 ? sy - 2 : sy + TILE + 22;
     ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22);
@@ -3014,6 +3098,7 @@ function render() {
   chips.unshift(`<span class="chip loc">${esc(W.L.name)} · ${W.L.min}–${W.L.max}</span>`);
   chips.unshift(`<span class="chip">${fmtMoney(S.money)}</span>`);
   if (S.streak && S.streak.n >= 2 && S.turn - S.streak.t <= 3) chips.push(`<span class="chip buff" title="Убивайте врагов не реже раза в 3 хода">серия ×${S.streak.n} · +${Math.min(10, S.streak.n - 1) * 5}% · ещё ${3 - (S.turn - S.streak.t)} х.</span>`);
+  if (h.rooted > 0) chips.push('<span class="chip" style="color:#e8e8e8">опутан паутиной</span>');
   chips.push(`<span class="chip">ход ${S.turn}</span>`);
   if (S.hardcore) chips.unshift(`<span class="chip" style="color:var(--hp);border-color:var(--hp)">хардкор</span>`);
   $('status').innerHTML = chips.join('');
