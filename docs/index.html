@@ -3180,8 +3180,8 @@ function g3Init() {
   if (!gl) { c.remove(); return false; }
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   const p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 uv; attribute float sh; uniform mat4 vp; uniform vec3 eye; varying vec2 v; varying float s; varying float fd;
-    void main(){ gl_Position = vp * vec4(p, 1.0); v = uv; s = sh; fd = distance(p, eye); }`));
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 uv; attribute float sh; uniform mat4 vp; uniform mat4 mdl; uniform vec3 eye; varying vec2 v; varying float s; varying float fd;
+    void main(){ vec4 w = mdl * vec4(p, 1.0); gl_Position = vp * w; v = uv; s = sh; fd = distance(w.xyz, eye); }`));
   gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D t; uniform vec4 tint; uniform vec4 flash; uniform vec3 fogC; uniform vec2 fogR; uniform float cut;
     varying vec2 v; varying float s; varying float fd;
     void main(){ vec4 c = texture2D(t, v); if (c.a < cut) discard; vec3 col = c.rgb * s * tint.rgb; col = mix(col, flash.rgb, flash.a);
@@ -3189,7 +3189,7 @@ function g3Init() {
   gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { c.remove(); return false; }
   gl.useProgram(p);
   for (const n of ['p', 'uv', 'sh']) G3.loc[n] = gl.getAttribLocation(p, n);
-  for (const n of ['vp', 'eye', 't', 'tint', 'flash', 'fogC', 'fogR', 'cut']) G3.loc[n] = gl.getUniformLocation(p, n);
+  for (const n of ['vp', 'mdl', 'eye', 't', 'tint', 'flash', 'fogC', 'fogR', 'cut']) G3.loc[n] = gl.getUniformLocation(p, n);
   Object.assign(G3, { gl, cv: c, prog: p, W: c.width, H: c.height });
   G3.buf = gl.createBuffer(); G3.white = g3Tex(cached('white', 2, 2, (x) => { x.fillStyle = '#fff'; x.fillRect(0, 0, 2, 2); }));
   G3.ok = true;
@@ -3310,14 +3310,14 @@ function g3BuildMap() {
 }
 function g3Attribs() { const gl = G3.gl, L = G3.loc; gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(L.uv); gl.vertexAttribPointer(L.uv, 2, gl.FLOAT, false, 24, 12); gl.enableVertexAttribArray(L.sh); gl.vertexAttribPointer(L.sh, 1, gl.FLOAT, false, 24, 20); }
 // Billboard recorded by the scene: img standing at world (x, z), w x h tiles, lifted by `lift`.
-function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, ox: o.ox || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
+function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, ox: o.ox || 0, vox: !!o.vox, turn: o.turn || 0, tilt: o.tilt || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
 // Flat quad on the ground (shadows, rings, highlights): img or a colour.
 function g3Flat(x, z, w, d, o = {}) { G3.ground.push({ x, z, w, d, img: o.img || null, col: o.col || [1, 1, 1, 1] }); }
 function g3Render() {
   const gl = G3.gl, L = G3.loc; g3BuildMap();
   const fc = FOG[W.L.inst === 'dungeon' ? 'dungeon' : W.L.theme] || FOG.null; G3.fog = fc;
   gl.viewport(0, 0, G3.W, G3.H); gl.clearColor(fc[0], fc[1], fc[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(L.vp, false, new Float32Array(G3.vp)); gl.uniform3fv(L.eye, G3.eye); gl.uniform3fv(L.fogC, fc);
+  gl.uniformMatrix4fv(L.vp, false, new Float32Array(G3.vp)); gl.uniformMatrix4fv(L.mdl, false, G3_I4); gl.uniform3fv(L.eye, G3.eye); gl.uniform3fv(L.fogC, fc);
   gl.uniform2f(L.fogR, W.L.inst === 'dungeon' ? 6 : 9, W.L.inst === 'dungeon' ? 13 : 19); gl.uniform1i(L.t, 0); gl.activeTexture(gl.TEXTURE0);
   // world
   gl.depthMask(true); gl.uniform4f(L.tint, 1, 1, 1, 1); gl.uniform4f(L.flash, 1, 1, 1, 0); gl.uniform1f(L.cut, 0.5);
@@ -3347,17 +3347,58 @@ function g3Render() {
       const soft = b.soft || b.alpha < 0.99; if ((pass === 0) === soft) continue;
       gl.bindTexture(gl.TEXTURE_2D, g3Tex(b.img)); gl.uniform4f(L.tint, 1, 1, 1, b.alpha); gl.uniform4f(L.flash, ...b.fcol, Math.min(1, b.flash));
       const y0 = b.lift, y1 = b.lift + b.h, mx = b.x + r[0] * b.ox, mz = b.z + r[2] * b.ox, hx = r[0] * b.w / 2, hz = r[2] * b.w / 2;
+      if (b.vox && !soft && OPTS.voxels !== false) {
+        const m = g3Voxel(b.img); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); g3Attribs();
+        gl.uniformMatrix4fv(L.mdl, false, g3Model(mx, y0, mz, G3.yaw + b.turn, b.tilt, b.w / m.W0, b.h / m.H0));
+        gl.drawArrays(gl.TRIANGLES, 0, m.n); gl.uniformMatrix4fv(L.mdl, false, G3_I4); gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs();
+        continue;
+      }
       draw(q([mx - hx, y1, mz - hz], [mx + hx, y1, mz + hz], [mx + hx, y0, mz + hz], [mx - hx, y0, mz - hz]));
     }
   }
   gl.depthMask(true); gl.uniform4f(L.flash, 1, 1, 1, 0);
   G3.bills.length = 0; G3.ground.length = 0;
 }
+// ---- voxel characters ----
+// Each opaque pixel of a sprite becomes a small block 4 px deep: the front and back are the sprite itself (alpha cut),
+// and every edge pixel gets side faces sampling its own colour. Built once per sprite image and cached.
+const G3_I4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+const voxCache = new Map();
+function g3Voxel(img) {
+  let m = voxCache.get(img); if (m) return m;
+  const W0 = img.width, H0 = img.height, c = document.createElement('canvas'); c.width = W0; c.height = H0;
+  const x = c.getContext('2d'); x.drawImage(img, 0, 0); const px = x.getImageData(0, 0, W0, H0).data;
+  const on = (i, j) => i >= 0 && j >= 0 && i < W0 && j < H0 && px[(j * W0 + i) * 4 + 3] >= 128;
+  const T = 2, v = [], hw = W0 / 2;
+  const quad = (a, b, cc, d, u0, v0, u1, v1, sh) => v.push(...a, u0, v0, sh, ...b, u1, v0, sh, ...cc, u1, v1, sh, ...a, u0, v0, sh, ...cc, u1, v1, sh, ...d, u0, v1, sh);
+  // front and back: the whole sprite, transparent pixels are discarded by the shader
+  quad([-hw, H0, T], [hw, H0, T], [hw, 0, T], [-hw, 0, T], 0, 0, 1, 1, 1);
+  quad([hw, H0, -T], [-hw, H0, -T], [-hw, 0, -T], [hw, 0, -T], 1, 0, 0, 1, 0.62);
+  for (let j = 0; j < H0; j++) for (let i = 0; i < W0; i++) {
+    if (!on(i, j)) continue;
+    const x0 = i - hw, x1 = x0 + 1, y1 = H0 - j, y0 = y1 - 1, u = (i + 0.5) / W0, w = (j + 0.5) / H0;
+    if (!on(i - 1, j)) quad([x0, y1, -T], [x0, y1, T], [x0, y0, T], [x0, y0, -T], u, w, u, w, 0.74);
+    if (!on(i + 1, j)) quad([x1, y1, T], [x1, y1, -T], [x1, y0, -T], [x1, y0, T], u, w, u, w, 0.74);
+    if (!on(i, j - 1)) quad([x0, y1, -T], [x1, y1, -T], [x1, y1, T], [x0, y1, T], u, w, u, w, 1.08);
+    if (!on(i, j + 1)) quad([x0, y0, T], [x1, y0, T], [x1, y0, -T], [x0, y0, -T], u, w, u, w, 0.5);
+  }
+  const gl = G3.gl, buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
+  m = { buf, n: v.length / 6, W0, H0 }; voxCache.set(img, m);
+  if (voxCache.size > 300) { const k = voxCache.keys().next().value; gl.deleteBuffer(voxCache.get(k).buf); voxCache.delete(k); }
+  return m;
+}
+// model matrix: translate, turn around Y (theta), sway around the view axis, scale per pixel
+function g3Model(x, y, z, th, tilt, kx, ky) {
+  const c = Math.cos(th), s = Math.sin(th), ct = Math.cos(tilt), st = Math.sin(tilt);
+  // R = Ry(th) * Rz(tilt), then scale columns
+  const r00 = c * ct, r10 = st, r20 = -s * ct, r01 = -c * st, r11 = ct, r21 = s * st, r02 = s, r12 = 0, r22 = c;
+  return new Float32Array([r00 * kx, r10 * kx, r20 * kx, 0, r01 * ky, r11 * ky, r21 * ky, 0, r02 * kx, r12 * kx, r22 * kx, 0, x, y, z, 1]);
+}
 // A sprite drawn relative to a 2D tile box becomes a billboard anchored at world (ax, az).
 let B3 = null;
 function spr(img, x, y, w, h) {
   if (!B3) { ctx.drawImage(img, x, y, w, h); return; }
-  g3Bill(img, B3.x, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { ox: (x + w / 2 - TILE / 2) / TILE, alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft });
+  g3Bill(img, B3.x, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { ox: (x + w / 2 - TILE / 2) / TILE, alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft, vox: true, turn: B3.turn || 0, tilt: B3.tilt || 0 });
 }
 function g3Turn(dir) { G3.yawT = Math.round((G3.yawT + dir * Math.PI / 4) / (Math.PI / 4)) * (Math.PI / 4); }
 let g3Drag = null, g3Dragged = false;
@@ -3527,7 +3568,9 @@ function drawScene(now) {
   if (D3) { g3Camera(hp0.x + 0.5, hp0.y + 0.5); G3.pick.length = 0; }
   const sxy = D3 ? g3sxy : (x, y) => [(x - camX) * TILE, (y - camY) * TILE];
   // billboard at world tile (x, y) with 2D-style pixel offsets dx (right), dy (down) and lift (up)
-  const anchor = (x, y, o = {}) => { B3 = { x: x + 0.5 + (o.dx || 0) / TILE, z: y + 0.5 + (o.dz || 0) / TILE, lift: -(o.dy || 0) / TILE, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }; };
+  const anchor = (x, y, o = {}) => { B3 = { x: x + 0.5 + (o.dx || 0) / TILE, z: y + 0.5 + (o.dz || 0) / TILE, lift: -(o.dy || 0) / TILE, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft, turn: o.turn || 0, tilt: o.tilt || 0 }; };
+  // voxel models turn a little toward the side they face and sway while walking
+  const turnOf = (d) => d === 'left' ? 0.5 : d === 'right' ? -0.5 : 0, sway = (moving) => moving && !reduced ? Math.sin(now / 70) * 0.09 : 0;
   const tx0 = Math.floor(camX), ty0 = Math.floor(camY);
   if (!D3) for (let vy = 0; vy <= VIEW; vy++) for (let vx = 0; vx <= VIEW; vx++) {
     const wx = tx0 + vx, wy = ty0 + vy, [sx, sy] = sxy(wx, wy);
@@ -3613,7 +3656,8 @@ function drawScene(now) {
     let [sx, sy] = sxy(p.x, p.y); const lift = bob(b.id % 97) + stepBob(b.id, b.x, b.y); sx += lx; sy += ly + lift;
     if (D3) {
       if ((b.elite || T.boss) && !reduced) { g3Bill(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), p.x + 0.5, p.y + 0.48, T.boss ? 1.9 : 1.6, T.boss ? 1.9 : 1.6, -0.2, { soft: true, alpha: 0.85 }); }
-      anchor(p.x, p.y, { dx: lx, dz: ly, dy: lift, flash: flashing(b.id) * 0.8 }); drawEnemySprite(b, 0, 0); B3 = null;
+      { const rx = S.hero.x - b.x, ry = S.hero.y - b.y, ed = viewDir(Math.abs(rx) > Math.abs(ry) ? (rx > 0 ? 'right' : 'left') : (ry < 0 ? 'forward' : 'back'));
+        anchor(p.x, p.y, { dx: lx, dz: ly, dy: lift, flash: flashing(b.id) * 0.8, turn: turnOf(ed), tilt: sway(stepBob(b.id, b.x, b.y) !== 0) }); } drawEnemySprite(b, 0, 0); B3 = null;
       const [bx, by] = g3Project(p.x + 0.5, 0, p.y + 0.5); G3.pick.push({ b, x0: sx, x1: sx + TILE, y0: sy, y1: by, base: by });
     } else {
     if ((b.elite || T.boss) && !reduced) { const a = T.boss ? 120 : 104; ctx.drawImage(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), sx + TILE / 2 - a / 2, sy + TILE / 2 - a / 2, a, a); }
@@ -3641,7 +3685,7 @@ function drawScene(now) {
   const hflash = flashing('hero'), heroImg = heroSprite(D3 ? viewDir(h.dir) : h.dir);
   if (D3) {
     g3Flat(hp0.x + 0.5 + hlx / TILE, hp0.y + 0.6 + hly / TILE, 0.85, 0.32, { img: shadowImg() });
-    anchor(hp0.x, hp0.y, { dx: hlx, dz: hly, dy: hlift, flash: hflash * 0.7, fcol: [1, 0.23, 0.13] }); spr(heroImg, 0, 0, TILE, TILE); B3 = null;
+    anchor(hp0.x, hp0.y, { dx: hlx, dz: hly, dy: hlift, flash: hflash * 0.7, fcol: [1, 0.23, 0.13], turn: turnOf(viewDir(h.dir)), tilt: sway(stepBob('hero', h.x, h.y) !== 0) }); spr(heroImg, 0, 0, TILE, TILE); B3 = null;
   } else {
     ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + hlift) + TILE - 16, 60, 18);
     drawTile(heroImg, hx, hy);
