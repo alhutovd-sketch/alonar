@@ -335,6 +335,7 @@ details.help summary { border-radius: var(--r-s); }
       <li><kbd>I</kbd> инвентарь, <kbd>P</kbd> персонаж, <kbd>T</kbd> таланты, <kbd>K</kbd> ремесло, <kbd>J</kbd> задания, <kbd>M</kbd> карта.</li>
       <li>Мини-боссы светятся золотом и носят корону: втрое больше здоровья, в ярости бьют сильнее. Большие боссы живут в своих логовах и возвращаются через 120 ходов.</li>
       <li>Замах: мини-боссы и боссы иногда готовят сокрушительный удар (×2,2, не уклониться), а клетки под ударом горят красным. Уйдите с них или оглушите и заморозьте врага, чтобы сорвать замах.</li>
+      <li>Оружие: 14 видов. Быстрое бьёт слабее, но чаще (кинжал, парные кинжалы, короткий лук, волшебная палочка), медленное — сильнее (двуручный меч, боевой молот, длинный лук, арбалет). У каждого своя особенность: длинный лук сильнее издалека, арбалет пробивает броню, топор вызывает кровотечение, копьё бьёт на 2 клетки, меч задевает соседей. Особенность и скорость написаны у вещи.</li>
       <li>Экипировка: легендарные и лучшие вещи несут <b>аспект</b>, который меняет навык класса. У оружия своя особенность (кинжал бьёт дважды, меч задевает соседей, булава оглушает, посох удлиняет заклинания, лук сильнее издалека). Надетые вещи <b>закаляются</b> от убийств (40/120/300). Редкие находки бывают <b>неопознанными</b>: опознание может улучшить вещь или открыть <b>проклятие</b> — сильный бонус со штрафом. В инвентаре есть <b>перековка</b> характеристики, <b>слияние</b> трёх вещей в одну получше, <b>наборы</b> экипировки и <b>авторазбор</b> слабой добычи. Цвет одежды героя зависит от доспеха (выбор облика — в окне персонажа).</li>
       <li>Комбо: у каждого класса три цепочки навыков (список в окне персонажа, <kbd>P</kbd>). Применяйте их подряд, не дольше 3 ходов между ними, и последний навык получит бонус: больше урона, оглушение, яд, лечение или возврат ресурса. Готовый к комбо навык светится ⚡.</li>
       <li>Реакции: <b>раскол</b> (оружием по замороженному, ×1,6), <b>таяние</b> (огнём по замороженному, ×1,5), <b>пар</b> (льдом по горящему: враг ослеплён и бьёт мимо), <b>взрыв яда</b> (огнём по отравленному: весь яд сразу и по соседям), <b>свет против нежити</b> (×1,5), <b>по беззащитному</b> (оружием по оглушённому, ×1,3), <b>открытая рана</b> (по кровоточащему или отравленному, +20%).</li>
@@ -431,6 +432,21 @@ const WEAPON_KINDS = {
   dagger: { names: [['Кинжал', 'Нож'], ['Стилет', 'Кортик'], ['Крис', 'Дага'], ['Клинок тени', 'Жало']], dmg: 0.95, stat: 'AGI' },
   bow:    { names: [['Лук', 'Охотничий лук'], ['Длинный лук', 'Тисовый лук'], ['Составной лук', 'Боевой лук'], ['Эльфийский лук', 'Лук бури']], dmg: 0.95, stat: 'AGI', range: 4 },
 };
+// More weapon kinds: fast ones hit lighter but more often, slow ones hit hard. Speed and trait are shown on the item.
+Object.assign(WEAPON_KINDS, {
+  shortbow:    { names: [['Короткий лук', 'Малый лук'], ['Кавалерийский лук', 'Лёгкий лук'], ['Степной лук', 'Быстрый лук'], ['Лук ветра', 'Лук ловчего']], dmg: 0.7, stat: 'AGI', range: 3 },
+  longbow:     { names: [['Большой лук', 'Ростовой лук'], ['Боевой большой лук', 'Лук стрелка'], ['Королевский лук', 'Лук дальнего боя'], ['Лук небес', 'Лук снайпера']], dmg: 1.3, stat: 'AGI', range: 6 },
+  crossbow:    { names: [['Арбалет', 'Самострел'], ['Тяжёлый арбалет', 'Стальной самострел'], ['Осадный арбалет', 'Арбалет стража'], ['Громовой арбалет', 'Арбалет бури']], dmg: 1.45, stat: 'AGI', range: 4 },
+  twindaggers: { names: [['Парные ножи', 'Парные кинжалы'], ['Парные стилеты', 'Парные клинки'], ['Парные крисы', 'Клинки-близнецы'], ['Клинки тени', 'Парные жала']], dmg: 0.6, stat: 'AGI' },
+  greatsword:  { names: [['Двуручник', 'Большой меч'], ['Клеймор', 'Двуручный меч'], ['Фламберг', 'Цвайхендер'], ['Меч титана', 'Клинок исполина']], dmg: 1.45 },
+  axe:         { names: [['Топор', 'Секира'], ['Боевой топор', 'Колун'], ['Бердыш', 'Двойная секира'], ['Топор берсерка', 'Секира бури']], dmg: 1.15 },
+  spear:       { names: [['Копьё', 'Рогатина'], ['Пика', 'Протазан'], ['Глефа', 'Алебарда'], ['Копьё героя', 'Копьё бури']], dmg: 1.05, range: 2 },
+  warhammer:   { names: [['Кувалда', 'Тяжёлый молот'], ['Молот войны', 'Боевой кузнечный молот'], ['Молот титана', 'Великий молот'], ['Молот грома', 'Молот судьбы']], dmg: 1.5, fx: 'SPI' },
+  wand:        { names: [['Палочка', 'Прут'], ['Палочка ученика', 'Волшебная палочка'], ['Палочка чародея', 'Резная палочка'], ['Палочка звёзд', 'Палочка бури']], dmg: 0.55, fx: 'INT' },
+});
+// Which weapons a class finds most often (55% of weapon drops come from its own list).
+const CLASS_WEAPONS = { mage: ['staff', 'wand'], warrior: ['sword', 'greatsword', 'axe', 'spear'], paladin: ['mace', 'warhammer', 'sword'], priest: ['staff', 'wand', 'mace'],
+  ranger: ['bow', 'shortbow', 'longbow', 'crossbow'], robber: ['dagger', 'twindaggers', 'sword'], druid: ['staff', 'spear', 'wand'], summoner: ['staff', 'wand'] };
 const ARMOR_KINDS = {
   HEAD:  { names: [['Шапка', 'Повязка'], ['Капюшон', 'Шишак'], ['Шлем', 'Барбют'], ['Корона', 'Великий шлем']], armor: 1.5 },
   NECK:  { names: [['Амулет', 'Бусы'], ['Оберег', 'Подвеска'], ['Талисман', 'Кулон'], ['Медальон', 'Реликварий']] },
@@ -1668,7 +1684,7 @@ function genItem(ilvl, q, slot, kindForce, stars) {
   const m = Q.mult * starMult(stars) / GEAR_NORM;
   let noun, nStats = Q.stats;
   if (slot === 'ARMS') {
-    const kind = kindForce || (Math.random() < 0.55 ? CLASS_WEAPON[S.cls] : pick(Object.keys(WEAPON_KINDS))); d.kind = kind;
+    const kind = kindForce || (Math.random() < 0.55 ? pick(CLASS_WEAPONS[S.cls] || [CLASS_WEAPON[S.cls]]) : pick(Object.keys(WEAPON_KINDS))); d.kind = kind;
     const k = WEAPON_KINDS[kind]; noun = pick([].concat(k.names[tier]));
     const lo = Math.round((5 + ilvl * 1.7) * k.dmg * m);
     d.dmg = [lo, lo + Math.round((3 + ilvl * 0.6) * m)];
@@ -1797,9 +1813,18 @@ function skillAspects(sk) {
 }
 const aspMult = (sk) => skillAspects(sk).reduce((m, a) => m * (a.mult || 1), 1);
 // (2) Weapon types: each kind plays differently.
-const WEAPON_TRAIT = { dagger: 'каждый 3-й удар оружием бьёт дважды', sword: 'удар оружием задевает соседей цели (30%)', mace: '15% шанс оглушить ударом оружием',
-  staff: '+1 клетка к дальности заклинаний', bow: '+10% урона за каждую клетку до цели (до +40%)' };
-const BASE_KIND = { knife: 'dagger', sword: 'sword', mace: 'mace', pilgrim: 'staff', bow: 'bow', daggers: 'dagger', staff: 'staff', greatsword: 'sword', warhammer: 'mace', holystaff: 'staff', longbow: 'bow', kris: 'dagger' };
+const WEAPON_TRAIT = {
+  dagger: 'каждый 3-й удар оружием бьёт дважды', twindaggers: 'каждый удар оружием бьёт дважды (второй — 70% урона)',
+  sword: 'удар оружием задевает соседей цели (30%)', greatsword: 'тяжёлый замах: задевает соседей цели (50%)', axe: 'рубит: 30% шанс кровотечения',
+  spear: 'длинное древко: бьёт на 2 клетки', mace: '15% шанс оглушить ударом оружием', warhammer: '30% шанс оглушить, +30% урона по оглушённым',
+  staff: '+1 клетка к дальности заклинаний', wand: 'лёгкая: заклинания на 15% дешевле',
+  bow: '+10% урона за каждую клетку до цели (до +40%)', shortbow: '40% шанс второго выстрела (60% урона)',
+  longbow: 'бьёт далеко и больно: +12% урона за клетку до цели (до +60%)', crossbow: 'пробивает 30% брони цели' };
+const WEAPON_NAME = { dagger: 'кинжал', twindaggers: 'парные кинжалы', sword: 'меч', greatsword: 'двуручный меч', axe: 'топор', spear: 'копьё', mace: 'булава',
+  warhammer: 'боевой молот', staff: 'посох', wand: 'волшебная палочка', bow: 'лук', shortbow: 'короткий лук', longbow: 'длинный лук', crossbow: 'арбалет' };
+const WEAPON_SPEED = { dagger: 'быстрое', twindaggers: 'очень быстрое', shortbow: 'быстрое', wand: 'быстрое', greatsword: 'медленное', warhammer: 'медленное',
+  longbow: 'медленное', crossbow: 'медленное' };
+const BASE_KIND = { knife: 'dagger', sword: 'sword', mace: 'mace', pilgrim: 'staff', bow: 'shortbow', daggers: 'twindaggers', staff: 'staff', greatsword: 'greatsword', warhammer: 'warhammer', holystaff: 'staff', longbow: 'longbow', kris: 'dagger' };
 function weaponKind(d) {
   if (!d || d.slot !== 'ARMS') return null;
   if (d.kind) return d.kind;
@@ -2496,6 +2521,7 @@ function skillCost(sk) {
   if (sk.school) c *= 1 - schoolTalentSum(sk.school, 'cost') / 100;
   c *= 1 - setSum('cost') / 100;
   for (const a of skillAspects(sk)) if (a.cost) c *= a.cost;
+  if (!sk.weapon && weaponKind(weaponDef()) === 'wand') c *= 0.85;
   return Math.max(1, Math.round(c));
 }
 const skillCd = (sk) => sk.cd ? Math.max(1, sk.cd - schoolCap(sk.school, 'cd') + skillAspects(sk).reduce((s, a) => s + (a.cd || 0), 0)) : 0;
@@ -2529,6 +2555,8 @@ function hitEnemy(b, sk) {
     const r = rollDamage(sk);
     let armorPct = (T.armor || 0) + (b.tarm || 0) + (b.elite ? 5 : 0) + (b.type === 'champion' && (b.cls === 'warrior' || b.cls === 'paladin') ? 15 : 0);
     if (sk.pierce) armorPct = Math.max(0, armorPct - sk.pierce);
+    const wk0 = sk.weapon ? weaponKind(weaponDef()) : null;
+    if (wk0 === 'crossbow') armorPct = Math.max(0, armorPct - 30);
     let dmg = Math.max(1, Math.round(r.dmg * (1 - armorPct / 100)));
     if (sk.execute && b.hp < b.max * sk.execute / 100) { dmg = Math.round(dmg * 1.5); float(b.x, b.y - 0.6, 'добивание', '#f0a040'); }
     const re = reactTo(b, sk, el);
@@ -2536,6 +2564,8 @@ function hitEnemy(b, sk) {
     if (comboNow && comboNow.mult) dmg = Math.round(dmg * comboNow.mult);
     const am = asp.reduce((m, a) => m * (a.mult || 1), 1); if (am !== 1) dmg = Math.round(dmg * am);
     if (wk === 'bow') { const dist = cheb(b, S.hero); if (dist > 1) dmg = Math.round(dmg * (1 + Math.min(0.4, 0.1 * (dist - 1)))); }
+    if (wk === 'longbow') { const dist = cheb(b, S.hero); if (dist > 1) dmg = Math.round(dmg * (1 + Math.min(0.6, 0.12 * (dist - 1)))); }
+    if (wk === 'warhammer' && b.frozen > 0 && !b.frost) dmg = Math.round(dmg * 1.3);
     hitDmg = dmg;
     b.hp -= dmg;
     dmgFloat(b, dmg, { crit: r.crit, combo: !!(comboNow && comboNow.mult), react: !!re });
@@ -2545,9 +2575,13 @@ function hitEnemy(b, sk) {
   }
   flash(b.x, b.y, sprite);
   if (hitDmg) {
-    if (wk === 'dagger') { const h = S.hero; h.wHits = (h.wHits || 0) + 1; if (h.wHits % 3 === 0 && b.hp > 0) { const ex = Math.round(hitDmg * 0.6); b.hp -= ex; dealt(ex, { hit: true, by: 'двойной удар' }); float(b.x, b.y - 0.35, `двойной ${fmt(ex)}`, '#c8d8ff', { size: 24, pop: true }); } }
+    const extra = (k, label) => { if (b.hp <= 0) return; const ex = Math.max(1, Math.round(hitDmg * k)); b.hp -= ex; dealt(ex, { hit: true, by: label }); float(b.x, b.y - 0.35, `${label} ${fmt(ex)}`, '#c8d8ff', { size: 24, pop: true }); };
+    if (wk === 'dagger') { const h = S.hero; h.wHits = (h.wHits || 0) + 1; if (h.wHits % 3 === 0) extra(0.6, 'двойной'); }
+    if (wk === 'twindaggers') extra(0.7, 'второй клинок');
+    if (wk === 'shortbow' && Math.random() < 0.4) extra(0.6, 'второй выстрел');
+    if (wk === 'axe' && !b.dot && b.hp > 0 && Math.random() < 0.3) { b.dot = { dmg: Math.max(1, Math.round(hitDmg * 0.15)), turns: 3, color: '#ff6b5b' }; float(b.x, b.y - 0.6, 'кровотечение', '#ff6b5b'); }
     for (const a of asp) if (a.heal) heal(hitDmg * a.heal);
-    const splash = Math.max(wk === 'sword' ? 0.3 : 0, ...asp.map((a) => a.splash || 0));
+    const splash = Math.max(wk === 'sword' ? 0.3 : wk === 'greatsword' ? 0.5 : 0, ...asp.map((a) => a.splash || 0));
     if (splash && sk.target === 'enemy') for (const o of S.boars) {
       if (o === b || !o.alive || cheb(o, b) > 1) continue;
       const sd = Math.max(1, Math.round(hitDmg * splash)); o.hp -= sd; dealt(sd); animHit(o.id); float(o.x, o.y, fmt(sd), '#ffd8a0', { size: 22, pop: true });
@@ -2569,7 +2603,7 @@ function hitEnemy(b, sk) {
     if (nx !== b.x || ny !== b.y) { b.x = nx; b.y = ny; float(b.x, b.y, 'отброс', '#c8ccd2'); }
   }
   if (b.elite && !b.enraged && b.hp < b.max * 0.3) { b.enraged = 1; log(`${ename(b)} приходит в ярость: урон +40%!`); float(b.x, b.y - 0.35, 'ярость', '#ff5a4a'); }
-  const st = skillStun(sk) + (comboNow && comboNow.stun || 0) + asp.reduce((s, a) => s + (a.stun || 0), 0) + (wk === 'mace' && hitDmg && Math.random() < 0.15 ? 1 : 0), icy = !!(sk.frost || (comboNow && comboNow.frost) || asp.some((a) => a.frost));
+  const st = skillStun(sk) + (comboNow && comboNow.stun || 0) + asp.reduce((s, a) => s + (a.stun || 0), 0) + ((wk === 'mace' && hitDmg && Math.random() < 0.15) || (wk === 'warhammer' && hitDmg && Math.random() < 0.3) ? 1 : 0), icy = !!(sk.frost || (comboNow && comboNow.frost) || asp.some((a) => a.frost));
   if (st) {
     const st2 = T.boss ? Math.max(1, st - 1) : st;
     b.frozen = Math.max(b.frozen, st2); b.frost = icy ? 1 : 0;
@@ -3568,7 +3602,7 @@ function itemHtml(def) {
   const artLine = def.wildcard ? `<span class="meta runeline">Артефакт: считается за вещь любого комплекта. Можно надеть только один.</span>` : '';
   const asp = def.aspect && ASPECT_BY_ID[def.aspect];
   const aspLine = asp ? `<span class="meta aspline">✦ Аспект «${esc(asp.name)}»: ${esc(asp.text)}${asp.cls !== S.cls ? ` <i>(для класса «${esc(CLASSES[asp.cls].name)}»)</i>` : ''}</span>` : '';
-  const wk = weaponKind(def), wkLine = wk ? `<span class="meta">Оружие «${esc(Object.keys(WEAPON_TRAIT).includes(wk) ? { dagger: 'кинжал', sword: 'меч', mace: 'булава', staff: 'посох', bow: 'лук' }[wk] : wk)}»: ${WEAPON_TRAIT[wk]}</span>` : '';
+  const wk = weaponKind(def), wkLine = wk ? `<span class="meta">${esc(WEAPON_NAME[wk] || wk)} · ${WEAPON_SPEED[wk] || 'обычное'}: ${WEAPON_TRAIT[wk] || ''}</span>` : '';
   const grow = def.slot && (def.kills || def.grow) ? `<span class="meta growline">Закалка ${def.grow ? ROMAN[def.grow - 1] : '—'}${(def.grow || 0) < GROW.length ? ` · ${def.kills || 0}/${GROW[def.grow || 0]} убийств` : ' · максимум'}</span>` : '';
   const cu = def.curse && CURSES[def.curse - 1], curseLine = cu ? `<span class="meta curseline">☠ Проклятие «${esc(cu.name)}»: ${esc(cu.text)}</span>` : '';
   const passLine = def.passive ? `<span class="meta runeline">Пассивно: ${Object.entries(def.passive).map(([k, v]) => BONUS_TEXT(k, v)).join(', ')}</span>` : '';
