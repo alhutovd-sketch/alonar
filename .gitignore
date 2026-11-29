@@ -1,0 +1,9 @@
+# Original Android project: someone else's code, and app/google-services.json holds a Firebase key
+Alonar/
+
+# Local backups
+*.backup*.html
+alonar-web/index.backup-old.html
+
+# Python cache
+__pycache__/
