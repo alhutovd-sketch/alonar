@@ -126,6 +126,8 @@ button.chip { background: none; cursor: pointer; }
 .list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 .item { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .item .nm { min-width: 0; }
+/* long lists (bags, shop, quests): rows off screen skip layout and paint until scrolled into view */
+.panel .list .item { content-visibility: auto; contain-intrinsic-size: auto 46px; }
 .item .meta { display: block; font: 12px var(--f-mono); color: var(--muted); }
 .item .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .q-TRASH { color: var(--q-trash); }
@@ -1568,7 +1570,8 @@ const spentPts = () => tree().reduce((s, sc) => s + schoolPts(sc.id), 0);
 const totalPts = () => Math.max(0, S.hero.lvl - TALENT_LVL + 1) + (S.reinc || 0) * 2;
 const freePts = () => totalPts() - spentPts();
 // Sum of a global talent kind across all schools (crit, armor, xp, gold, thorns, ...).
-function talentGlobal(kind) { let v = 0; for (const sc of tree()) sc.talents.forEach((t, i) => { if (t.kind === kind) v += tRank(sc.id, i) * t.val; }); return v; }
+function talentGlobal(kind) { return memo('g' + kind, () => talentGlobalRaw(kind)); }
+function talentGlobalRaw(kind) { let v = 0; for (const sc of tree()) sc.talents.forEach((t, i) => { if (t.kind === kind) v += tRank(sc.id, i) * t.val; }); return v; }
 // Sum of a per-school kind (power, cost) for a given school.
 function schoolTalentSum(sid, kind) { const sc = tree().find((s) => s.id === sid); if (!sc) return 0; let v = 0; sc.talents.forEach((t, i) => { if (t.kind === kind) v += tRank(sid, i) * t.val; }); return v; }
 // A capstone effect that triggers only when its talent is maxed.
@@ -1588,13 +1591,19 @@ function raise(sid, i) {
 
 // ---------- hero stats ----------
 function setCounts() { const c = {}; for (const it of Object.values(S.hero.equip)) { const d = idef(it); if (d.set) c[d.set] = (c[d.set] || 0) + 1; if (d.wildcard) for (const id of Object.keys(SET_BY_ID)) c[id] = (c[id] || 0) + 1; } return c; }
-function setSum(kind) {
+function setSum(kind) { return memo('s' + kind, () => setSumRaw(kind)); }
+function setSumRaw(kind) {
   let v = 0;
   for (const it of Object.values(S.hero.equip)) { const d = idef(it); const r = d.relic; if (r && r[kind]) v += r[kind]; const p = d.passive; if (p && p[kind]) v += p[kind]; const rn = S.hero.runes && S.hero.runes[it.uid]; if (rn && rn.bonus && rn.bonus[kind]) v += rn.bonus[kind]; }
   for (const [id, n] of Object.entries(setCounts())) { const st = SET_BY_ID[id]; if (st) for (const [need, bon] of st.bonus) if (n >= need && bon[kind]) v += bon[kind]; }
   return v;
 }
-function attr(k) { let v = S.hero.base[k] + talentStat(k); for (const it of Object.values(S.hero.equip)) { const f = idef(it).fx; if (f && f[k]) v += f[k]; } const pct = setSum('stat:' + k); v = pct ? Math.round(v * (1 + pct / 100)) : v; return Math.round(v * reincBonus(8)); }
+const attrBase = (k) => attr(k);
+// While a hero rating is computed (gear comparison), stats are memoized: the same attribute is asked for dozens of times.
+let statMemo = null;
+const memo = (key, fn) => { if (!statMemo) return fn(); let v = statMemo.get(key); if (v === undefined) { v = fn(); statMemo.set(key, v); } return v; };
+function attr(k) { return memo('a' + k, () => attrRaw(k)); }
+function attrRaw(k) { let v = S.hero.base[k] + talentStat(k); for (const it of Object.values(S.hero.equip)) { const f = idef(it).fx; if (f && f[k]) v += f[k]; } const pct = setSum('stat:' + k); v = pct ? Math.round(v * (1 + pct / 100)) : v; return Math.round(v * reincBonus(8)); }
 function bonus(k) { return attr(k) - S.hero.base[k]; }
 const buffVal = (kind) => S.hero.buffs.filter((b) => b.kind === kind).reduce((s, b) => s + b.value, 0);
 const maxHp = () => Math.round(attr('END') * 10 * NUMK * (1 + (talentGlobal('hp') + setSum('hp')) / 100));
@@ -1734,7 +1743,13 @@ function equipItem(uid) {
 // Hero rating: average hit of the unlocked damage skills (with crit) times effective health (HP through armor and dodge).
 // Items are compared by swapping them in for a moment, so sets, runes, passives and artefacts all count.
 function heroRating() {
+  if (statMemo) return heroRatingRaw();
+  statMemo = new Map();
+  try { return heroRatingRaw(); } finally { statMemo = null; }
+}
+function heroRatingRaw() {
   const h = S.hero, wd = weaponDef();
+  const A = {}, attr = (k) => (A[k] !== undefined ? A[k] : (A[k] = attrBase(k)));
   const det = (sk) => {
     let d;
     if (sk.weapon) { d = ((wd.dmg[0] + wd.dmg[1]) / 2 + Math.floor(attr(weaponStat()) / 3) + Math.floor(h.lvl * 0.8)) * sk.weapon; if (sk.holy) d += (4 + Math.floor(attr('SPI') / 2)) * lvlMult() / 2; }
@@ -1756,8 +1771,9 @@ function canWear(it) {
   if (d.wildcard) { const cur = Object.entries(S.hero.equip).find(([, e]) => idef(e).wildcard); if (cur && cur[0] !== d.slot) return false; }
   return true;
 }
+let ratingBase = null;   // set while the inventory panel renders, so every item compares against one base
 function compareItem(it) {
-  const base = heroRating(), d = idef(it);
+  const base = ratingBase || heroRating(), d = idef(it);
   const next = withEquip(d.slot, it, heroRating);
   return { pct: (next.score / base.score - 1) * 100, hit: (next.hit / base.hit - 1) * 100, hp: next.hp - base.hp, armor: next.armor - base.armor };
 }
@@ -2786,6 +2802,30 @@ const SFX = (() => {
 // ---------- drawing ----------
 const cv = $('field'), ctx = cv.getContext('2d');
 function drawTile(img, sx, sy) { ctx.drawImage(img, sx, sy, TILE, TILE); }
+// Performance: shadows, CSS filters and stroked text are slow on phones (software canvas), so they are rendered once into
+// small offscreen canvases and reused. Keys are bounded (colours, levels, float texts), so the caches stay small.
+const pcache = new Map();
+function cached(key, w, h, paint) {
+  let c = pcache.get(key);
+  if (!c) { c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), c); pcache.set(key, c); if (pcache.size > 600) pcache.delete(pcache.keys().next().value); }
+  return c;
+}
+// soft round halo behind elites and bosses (replaces shadowBlur on the sprite)
+const aura = (color) => cached('aura|' + color, 128, 128, (x) => { const g = x.createRadialGradient(64, 64, 8, 64, 64, 62); g.addColorStop(0, color + 'aa'); g.addColorStop(0.45, color + '55'); g.addColorStop(1, color + '00'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); });
+// glowing dot for weather (replaces shadowBlur per particle)
+const glowDot = (color) => cached('dot|' + color, 32, 32, (x) => { const g = x.createRadialGradient(16, 16, 1, 16, 16, 15); g.addColorStop(0, color); g.addColorStop(0.35, color); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 32, 32); });
+// outlined text drawn once (level numbers, floating damage)
+function textSprite(text, size, color, stroke) {
+  return cached(`t|${text}|${size}|${color}|${stroke}`, 1, 1, (x, c) => {
+    const font = `600 ${size}px "Pixelify Sans", monospace`; x.font = font;
+    const w = Math.ceil(x.measureText(text).width) + stroke * 2 + 4, hgt = Math.ceil(size * 1.3) + stroke * 2;
+    c.width = w; c.height = hgt; x.font = font; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.lineWidth = stroke; x.strokeStyle = 'rgba(0,0,0,.85)'; x.strokeText(text, w / 2, hgt / 2); x.fillStyle = color; x.fillText(text, w / 2, hgt / 2);
+  });
+}
+// white silhouette of a sprite, for the hit flash (replaces ctx.filter brightness)
+const silhouette = (img, color) => cached('sil|' + color + '|' + (img.__id || (img.__id = Math.random().toString(36).slice(2))), img.width, img.height, (x) => { x.drawImage(img, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = color; x.fillRect(0, 0, img.width, img.height); });
+
 const tileImg = (name) => (W.L.theme && sprites[`${name}~${W.L.theme}`]) || sprites[name];
 function enemyDir(b) {
   const dx = Math.sign(S.hero.x - b.x), dy = Math.sign(S.hero.y - b.y);
@@ -2835,18 +2875,17 @@ function drawAtmosphere(now) {
     while (weather.length < cfg.n) weather.push({ x: Math.random() * W2, y: Math.random() * H2, r: cfg.r[0] + Math.random() * (cfg.r[1] - cfg.r[0]), ph: Math.random() * 6.28, k: 0.6 + Math.random() * 0.8 });
     const dt = Math.min(0.05, (now - (weather.last || now)) / 1000); weather.last = now;
     ctx.save(); ctx.fillStyle = cfg.c;
-    if (cfg.glow) { ctx.shadowColor = cfg.c; ctx.shadowBlur = 8; }
+    const dot = cfg.glow ? glowDot(cfg.c) : null, flake = dot ? null : cached('flake|' + cfg.c, 16, 16, (x) => { x.fillStyle = cfg.c; x.beginPath(); x.arc(8, 8, 7.5, 0, Math.PI * 2); x.fill(); });
     for (const p of weather) {
       p.y += cfg.vy * p.k * dt; p.x += (cfg.vx * p.k + Math.sin(now / 900 + p.ph) * 12 * cfg.sway) * dt;
       if (p.y > H2 + 40) p.y = -40; if (p.y < -40) p.y = H2 + 40; if (p.x > W2 + 40) p.x = -40; if (p.x < -40) p.x = W2 + 40;
       ctx.globalAlpha = cfg.blink ? 0.3 + 0.7 * Math.abs(Math.sin(now / 700 + p.ph)) : 1;
-      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      if (dot) { const d = p.r * 5; ctx.drawImage(dot, p.x - d / 2, p.y - d / 2, d, d); }
+      else { const d = p.r * 2; ctx.drawImage(flake, p.x - p.r, p.y - p.r, d, d); }
     }
     ctx.restore();
   }
-  const g = ctx.createRadialGradient(W2 / 2, H2 / 2, W2 * 0.32, W2 / 2, H2 / 2, W2 * 0.75);
-  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W2, H2);
+  ctx.drawImage(cached(`vig|${W2}x${H2}`, W2, H2, (x) => { const g = x.createRadialGradient(W2 / 2, H2 / 2, W2 * 0.32, W2 / 2, H2 / 2, W2 * 0.75); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.5)'); x.fillStyle = g; x.fillRect(0, 0, W2, H2); }), 0, 0);
   const hpf = h.hp / Math.max(1, maxHp());
   if (hpf < 0.3 && h.hp > 0) {
     const a = (0.3 - hpf) / 0.3 * (reduced ? 0.35 : 0.25 + 0.2 * Math.sin(now / 220));
@@ -2889,11 +2928,9 @@ function drawScene(now) {
     if (!g || cheb(g, h) > HALF) continue;
     const [sx, sy] = sxy(g.x, g.y), to = gateAt(g.x, g.y), locked = to.i > W.L.i && h.lvl < to.min;
     ctx.fillStyle = locked ? 'rgba(212,71,58,.42)' : 'rgba(240,230,140,.3)'; ctx.fillRect(sx, sy, TILE, TILE);
-    ctx.font = '600 26px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.8)'; const arrow = g === W.exit ? '→' : '←';
-    ctx.strokeText(arrow, sx + TILE / 2, sy + 26); ctx.fillStyle = locked ? '#ffb0a0' : '#f0e68c'; ctx.fillText(arrow, sx + TILE / 2, sy + 26);
-    ctx.font = '600 14px "PT Mono", monospace'; const lab = `${to.min}–${to.max}`;
-    ctx.strokeText(lab, sx + TILE / 2, sy + 56); ctx.fillText(lab, sx + TILE / 2, sy + 56);
+    const arrow = g === W.exit ? '→' : '←', col = locked ? '#ffb0a0' : '#f0e68c';
+    const a1 = textSprite(arrow, 26, col, 4), a2 = textSprite(`${to.min}–${to.max}`, 14, col, 4);
+    ctx.drawImage(a1, sx + TILE / 2 - a1.width / 2, sy + 26 - a1.height / 2); ctx.drawImage(a2, sx + TILE / 2 - a2.width / 2, sy + 56 - a2.height / 2);
   }
   const tsk = targeting != null ? skills()[targeting] : null;
   if (tsk) {
@@ -2951,11 +2988,10 @@ function drawScene(now) {
     if (!b.alive || cheb(b, h) > HALF + 1) continue;
     const T = ETYPES[b.type], p = dpos(b.id, b.x, b.y), [lx, ly] = lungeOff(b.id);
     let [sx, sy] = sxy(p.x, p.y); sx += lx; sy += ly + bob(b.id % 97);
-    ctx.save();
-    if (b.elite || T.boss) { ctx.shadowColor = T.boss ? T.color : '#f0c040'; ctx.shadowBlur = reduced ? 0 : 14; }
-    const eflash = flashing(b.id); if (eflash) ctx.filter = `brightness(${(1 + 1.4 * eflash).toFixed(2)})`;
+    if ((b.elite || T.boss) && !reduced) { const a = T.boss ? 120 : 104; ctx.drawImage(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), sx + TILE / 2 - a / 2, sy + TILE / 2 - a / 2, a, a); }
     drawEnemySprite(b, sx, sy);
-    ctx.restore();
+    const eflash = flashing(b.id);
+    if (eflash) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, eflash * 0.9); drawEnemySprite(b, sx, sy); ctx.restore(); }
     if (b.elite) { ctx.fillStyle = '#f0c040'; ctx.beginPath(); ctx.moveTo(sx + TILE - 22, sy + 16); ctx.lineTo(sx + TILE - 16, sy + 26); ctx.lineTo(sx + TILE - 10, sy + 16); ctx.lineTo(sx + TILE - 13, sy + 22); ctx.lineTo(sx + TILE - 16, sy + 14); ctx.lineTo(sx + TILE - 19, sy + 22); ctx.closePath(); ctx.fill(); }
     if (b.frozen > 0) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
     if (b.dot) { ctx.fillStyle = b.dot.color; ctx.fillRect(sx + TILE - 14, sy + 16, 8, 8); }
@@ -2964,18 +3000,17 @@ function drawScene(now) {
     if (b.windup) { ctx.font = '600 28px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText('!', sx + TILE / 2, sy + 12); ctx.fillStyle = '#ff4a3a'; ctx.fillText('!', sx + TILE / 2, sy + 12); }
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, sy + 4, TILE - 16, 8);
     ctx.fillStyle = T.boss ? T.color : b.elite ? '#f0c040' : '#d4473a'; ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
-    ctx.font = '600 15px "Pixelify Sans", monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.8)'; ctx.strokeText(String(b.lvl), sx + 4, sy + 14);
-    ctx.fillStyle = lvlColor(b.lvl); ctx.fillText(String(b.lvl), sx + 4, sy + 14);
+    const lv = textSprite(String(b.lvl), 15, lvlColor(b.lvl), 3); ctx.drawImage(lv, sx + 2, sy + 10);
     if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); }
     if (hoverCell && hoverCell[0] === b.x - ox && hoverCell[1] === b.y - oy) hovered = b;
   }
   const [hlx, hly] = lungeOff('hero');
   let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + bob(0);
-  const hflash = flashing('hero'); if (hflash) { ctx.save(); ctx.filter = `brightness(${(1 + 0.6 * hflash).toFixed(2)}) sepia(${hflash.toFixed(2)}) saturate(${(1 + 4 * hflash).toFixed(2)}) hue-rotate(${(-40 * hflash).toFixed(0)}deg)`; }
+  const hflash = flashing('hero');
   const skinKey = (S.skin && S.skin !== 'classic') ? `hero_${h.dir}_${S.cls}_${S.skin}` : `hero_${h.dir}_${S.cls}`;
-  drawTile(sprites[skinKey] || sprites[`hero_${h.dir}_${S.cls}`] || sprites['hero_' + h.dir], hx, hy);
-  if (anim.hit.has('hero')) ctx.restore();
+  const heroImg = sprites[skinKey] || sprites[`hero_${h.dir}_${S.cls}`] || sprites['hero_' + h.dir];
+  drawTile(heroImg, hx, hy);
+  if (hflash) { ctx.save(); ctx.globalAlpha = Math.min(1, hflash * 0.75); drawTile(silhouette(heroImg, '#ff3a20'), hx, hy); ctx.restore(); }
   if (h.shield > 0) { ctx.strokeStyle = 'rgba(143,211,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, TILE / 2 - 4, 0, Math.PI * 2); ctx.stroke(); }
   if (h.buffs.length) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
   if (h.dot) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
@@ -3045,11 +3080,10 @@ function drawScene(now) {
       ctx.drawImage(img, sx + (TILE - s) / 2, sy + (TILE - s) / 2, s, s); ctx.globalAlpha = 1;
     } else {
       ctx.globalAlpha = Math.min(1, 1.6 - p * 1.6);
-      const pop = e.pop && !reduced && age < 150 ? 1 + 0.45 * (1 - age / 150) : 1, fs = Math.round((e.size || 22) * pop);
-      ctx.font = `600 ${fs}px "Pixelify Sans", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const y = sy + 26 - (reduced ? 0 : p * (e.pop ? 44 : 30)), x = sx + TILE / 2 + (e.jx || 0);
-      ctx.lineWidth = e.pop ? 6 : 4; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineJoin = 'round'; ctx.strokeText(e.text, x, y);
-      ctx.fillStyle = e.color; ctx.fillText(e.text, x, y); ctx.globalAlpha = 1;
+      const pop = e.pop && !reduced && age < 150 ? 1 + 0.45 * (1 - age / 150) : 1;
+      const spr = e.spr || (e.spr = textSprite(e.text, e.size || 22, e.color, e.pop ? 6 : 4));
+      const y = sy + 26 - (reduced ? 0 : p * (e.pop ? 44 : 30)), x = sx + TILE / 2 + (e.jx || 0), tw = spr.width * pop, th = spr.height * pop;
+      ctx.drawImage(spr, x - tw / 2, y - th / 2, tw, th); ctx.globalAlpha = 1;
     }
   }
 }
@@ -3062,7 +3096,19 @@ function drawIdle() {
     if (t !== G) drawTile(tileImg(TILE_SPRITE[t]), vx * TILE, vy * TILE);
   }
 }
-function loop(now) { if (S) draw(now); else if (sprites.green) drawIdle(); requestAnimationFrame(loop); }
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { for (const k of [...pcache.keys()]) if (k.startsWith('t|')) pcache.delete(k); fx.forEach((e) => { e.spr = null; }); });
+// Adaptive frame rate: if drawing a frame costs too much (weak phone), draw every 2nd or 3rd frame instead of stuttering.
+let drawCost = 0, frameNo = 0;
+function loop(now) {
+  frameNo++;
+  const skip = drawCost > 26 ? 3 : drawCost > 13 ? 2 : 1;
+  if (frameNo % skip === 0) {
+    const t0 = performance.now();
+    if (S) draw(now); else if (sprites.green) drawIdle();
+    drawCost = drawCost * 0.9 + (performance.now() - t0) * 0.1;
+  }
+  requestAnimationFrame(loop);
+}
 
 function questMark() {
   if (S.quest.state === 'none') return 'quest_icon';
@@ -3281,7 +3327,7 @@ function renderInfo() {
 }
 
 // ---------- panels ----------
-function openPanel(p) { if (!S && p !== 'pick' && p !== 'roster') return; stopWalk(); targeting = null; panel = p; resetArmed = false; socketingRune = null; if (p === 'pick') { draftCls = null; draftSkin = 'classic'; } $('panel').hidden = false; render(); $('panel').scrollTop = 0; }
+function openPanel(p) { if (!S && p !== 'pick' && p !== 'roster') return; stopWalk(); targeting = null; panel = p; resetArmed = false; socketingRune = null; if (p === 'pick') { draftCls = null; draftSkin = 'classic'; } $('panel').scrollTop = 0; $('panel').hidden = false; render(); }
 function closePanel() { if (!S) return; panel = null; socketingRune = null; $('panel').hidden = true; render(); }
 function topBar(title, extra = '') { return `<div class="top"><h2>${title}</h2>${extra}<button class="btn small ghost" data-act="close">← В игру</button></div>`; }
 function itemMeta(def) {
@@ -3448,6 +3494,7 @@ function renderPanel() {
   }
   const h = S.hero;
   if (panel === 'inv') {
+    ratingBase = heroRating();
     html += topBar('Инвентарь', `<span class="count">${invCount()}/${invCap()}</span>`);
     html += '<h3>Надето</h3><div class="list">';
     for (const [slot, label] of Object.entries(BODY)) {
@@ -3486,6 +3533,7 @@ function renderPanel() {
       }
       html += '</div>';
     });
+    ratingBase = null;
     if (!any) html += '<p class="empty">Сумки пусты. Враги иногда оставляют добычу.</p>';
     // runes: list + combine
     const runeItems = h.bags.flat().filter((it) => idef(it).rune);
