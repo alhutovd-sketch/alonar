@@ -329,6 +329,7 @@ details.help summary { border-radius: var(--r-s); }
   <details class="help">
     <summary>Управление</summary>
     <ul>
+      <li>Обычные враги не нападают первыми: они бродят, пока вы их не ударите. Боссы и мини-боссы атакуют, как только вы зайдёте в их радиус, а в подземельях и на арене враги нападают сразу.</li>
       <li>Игра идёт в реальном времени: враги двигаются и бьют сами, пока открыто окно — мир стоит. Удерживайте стрелку или <kbd>WASD</kbd>, чтобы идти; нажмите на врага, чтобы подойти и атаковать его, пока он жив. Перезарядки навыков указаны в секундах.</li>
       <li>Тап по клетке: идти туда. Тап по врагу: подойти и атаковать оружием. Наведите на врага, чтобы увидеть имя и уровень. Тап по себе: пропустить ход.</li>
       <li>Навык: нажмите на ячейку (или <kbd>1</kbd>–<kbd>0</kbd>), потом на цель. <kbd>Esc</kbd> отменяет.</li>
@@ -2220,6 +2221,9 @@ function wander(b) {
 // ---------- combat: telegraphed blows, elemental reactions, enemy traits ----------
 // Elites, guardians and bosses sometimes wind up a heavy blow: the cells it will hit glow red for one turn.
 // Step out, or stun/freeze the enemy to break it. A blow that lands hits for x2.2 and cannot be dodged.
+// Ordinary enemies mind their own business until you hit them. Bosses, mini-bosses, guardians and anything in a
+// dungeon or on the arena attack on sight (bosses once you step into their radius).
+const hostile = (b) => !!(b.angry || b.hunt || b.minion || b.elite || b.guardian || ETYPES[b.type].boss || b.type === 'champion' || (W && W.L.inst));
 const canWindup = (b, T) => !!(b.elite || T.boss || b.guardian);
 function startWindup(b, h, reach, d) {
   const cells = [], add = (x, y) => { if (inb(x, y)) cells.push({ x, y }); };
@@ -2256,7 +2260,7 @@ function reactTo(b, sk, el) {
   if (el === 'frost' && b.burning > 0) { b.burning = 0; b.blind = 3; say('пар: ослеплён', '#e8e8e8'); burst(b.x, b.y, '#e8f0f8', 16, 1.2, 900); return { mult: 1.2, name: 'пар' }; }
   if (el === 'fire' && b.dot && b.dot.color === '#9fe070') {
     const boom = b.dot.dmg * b.dot.turns; b.dot = null; say(`взрыв яда +${fmt(boom)}`, '#c8f060'); burst(b.x, b.y, '#9fe070', 26, 3.2, 700);
-    for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; dealt(sp); float(o.x, o.y, `−${fmt(sp)}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
+    for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; o.angry = 1; dealt(sp); float(o.x, o.y, `−${fmt(sp)}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
     return { mult: 1, extra: boom, name: 'взрыв яда' };
   }
   if (el === 'holy' && UNDEAD.has(b.type)) { say('свет жжёт ×1.5', '#ffe27a'); return { mult: 1.5, name: 'свет против нежити' }; }
@@ -2435,7 +2439,7 @@ function explore() {
 // The world lives on its own clock: every TICK ms enemies move and strike, poisons tick, cooldowns and buffs run down.
 // The hero acts on its own timing: a step takes MOVE_MS, a strike or a skill ACT_MS. The world stops while a panel
 // is open or the tab is hidden. Held movement keys keep walking; clicking an enemy walks up and keeps attacking.
-const TICK = 600, MOVE_MS = 190, ACT_MS = 600;
+const TICK = 600, MOVE_MS = 190, ACT_MS = 600, ENEMY_ATK = 2;   // enemy strikes every 2 ticks = 1.2 s
 let heroReady = 0, nextTick = 0, rtTest = false, pendingAct = null, saveAt = 0;
 const held = new Set();
 const heroAct = (ms) => { heroReady = performance.now() + ms; };
@@ -2471,10 +2475,12 @@ function worldTick() {
     if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
     const reach = b.type === 'champion' ? (RANGED_CLS.has(b.cls) ? 3 : 1) : (T.range || 1);
     let d = cheb(b, h);
+    if (!hostile(b)) { if (Math.random() < 0.3) wander(b); continue; }
     if (b.windup) { if (--b.windup.left > 0) continue; resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
     if (canWindup(b, T) && (d <= 1 || (reach > 1 && d <= reach)) && (b.wcd = (b.wcd || 0) - 1) <= 0 && Math.random() < 0.4) { startWindup(b, h, reach, d); continue; }
     if (d <= 1 && (b.type === 'bandit' || b.type === 'cultist') && !b.elite && Math.random() < 0.5 && retreat(b, h)) continue;
-    if (d <= reach) { enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
+    // enemies strike once every ENEMY_ATK ticks (1.2 s), the first blow lands as soon as they reach you
+    if (d <= reach) { b.acd = (b.acd || 0) - 1; if (b.acd > 0) continue; b.acd = ENEMY_ATK; enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
     if (d <= (b.aggro || T.aggro)) {
       for (let s = 0; s < (T.speed || 1) + (inTier('swift') ? 1 : 0); s++) { if (b.hunt) huntStep(b, h); else stepToward(b, h); d = cheb(b, h); if (d <= reach) break; }
     } else if (Math.random() < 0.3) wander(b);
@@ -2567,6 +2573,8 @@ function rollDamage(sk) {
 }
 function hitEnemy(b, sk) {
   const sprite = fxKey(sk), T = ETYPES[b.type];
+  if (!b.angry && !hostile(b)) float(b.x, b.y - 0.55, 'в ярости!', '#ff6a4a');
+  b.angry = 1;
   animHit(b.id); SFX.play(sk.weapon ? 'hit' : 'spell');
   burst(b.x, b.y, sk.school === 'frost' ? '#8fd3ff' : sk.school === 'fire' ? '#ff8a3a' : sk.weapon ? '#ffe0a0' : '#c8a0ff', 8);
   if (cheb(b, S.hero) <= 1 && sk.target === 'enemy') animLunge('hero', b.x - S.hero.x, b.y - S.hero.y);
@@ -2606,13 +2614,13 @@ function hitEnemy(b, sk) {
     const splash = Math.max(wk === 'sword' ? 0.3 : wk === 'greatsword' ? 0.5 : 0, ...asp.map((a) => a.splash || 0));
     if (splash && sk.target === 'enemy') for (const o of S.boars) {
       if (o === b || !o.alive || cheb(o, b) > 1) continue;
-      const sd = Math.max(1, Math.round(hitDmg * splash)); o.hp -= sd; dealt(sd); animHit(o.id); float(o.x, o.y, fmt(sd), '#ffd8a0', { size: 22, pop: true });
+      const sd = Math.max(1, Math.round(hitDmg * splash)); o.hp -= sd; o.angry = 1; dealt(sd); animHit(o.id); float(o.x, o.y, fmt(sd), '#ffd8a0', { size: 22, pop: true });
       if (sk.dot && !o.dot) o.dot = { dmg: Math.max(1, Math.round((sk.dot[0] * lvlMult() + attr(sk.scale || 'STR') / 5) * power(sk) * NUMK * 0.6)), turns: sk.dot[1], color: '#9fe070' };
       if (o.hp <= 0) killEnemy(o);
     }
   }
   const sst = asp.reduce((m, a) => Math.max(m, a.splashStun || 0), 0);
-  if (sst) for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { o.frozen = Math.max(o.frozen, sst + (skillStun(sk) ? skillStun(sk) - 1 : 0)); float(o.x, o.y - 0.35, 'опутан', '#f0e68c'); }
+  if (sst) for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { o.angry = 1; o.frozen = Math.max(o.frozen, sst + (skillStun(sk) ? skillStun(sk) - 1 : 0)); float(o.x, o.y - 0.35, 'опутан', '#f0e68c'); }
   if (el === 'fire' && b.hp > 0) b.burning = 3;
   if (b.hp <= 0) { killEnemy(b); return; }
   if (sk.knockback && b.alive) {
@@ -2672,7 +2680,7 @@ function petTick() {
     let armorPct = (ETYPES[t.type].armor || 0);
     if (T.pierce) armorPct = Math.max(0, armorPct - T.pierce);
     dmg = Math.max(1, Math.round(dmg * (1 - armorPct / 100)));
-    t.hp -= dmg; dealt(dmg, { hit: true, by: T.name });
+    t.hp -= dmg; t.angry = 1; dealt(dmg, { hit: true, by: T.name });
     float(t.x, t.y, `−${fmt(dmg)}`, T.color, { size: 22, pop: true });
     if (p.bond) heal(dmg * p.bond / 100);
     if (t.hp <= 0) killEnemy(t);
@@ -2842,7 +2850,7 @@ function useSkillCore(i, wx, wy) {
     if (sk.petExplode) {
       if (S.pet) {
         const p = S.pet, T = PETS[p.type], dmg = Math.round(petDmg(p) * 3 * (comboNow && comboNow.mult || 1) * aspMult(sk));
-        for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; dealt(dmg, { hit: true, by: sk.name }); float(b.x, b.y, `взрыв ${fmt(dmg)}`, '#ff6b5b', { size: 28, pop: true }); if (b.hp <= 0) killEnemy(b); }
+        for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; b.angry = 1; dealt(dmg, { hit: true, by: sk.name }); float(b.x, b.y, `взрыв ${fmt(dmg)}`, '#ff6b5b', { size: 28, pop: true }); if (b.hp <= 0) killEnemy(b); }
         log(`${sk.name}: ${T.name} взорвался, нанеся ${dmg} урона врагам вокруг.`); S.pet = null;
       } else log('Нет питомца.');
     }
@@ -2914,7 +2922,7 @@ function stepWalk() {
   if (!walk || !S) return;
   if (walk.mode === 'move') {
     if (h.x === tx && h.y === ty) { stopWalk(); return; }
-    if (S.boars.some((b) => b.alive && cheb(b, h) <= 1)) { log('Рядом враг!'); stopWalk(); render(); return; }
+    if (S.boars.some((b) => b.alive && hostile(b) && cheb(b, h) <= 1)) { log('Рядом враг!'); stopWalk(); render(); return; }
   }
   walkTimer = setTimeout(stepWalk, MOVE_MS + 5);
 }
@@ -3331,7 +3339,7 @@ function drawScene(now) {
   }
   if (hovered) {
     const [sx, sy] = sxy(hovered.x, hovered.y), T = ETYPES[hovered.type];
-    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${fmt(hovered.hp)}/${fmt(hovered.max)}${hovered.windup ? ' · ЗАМАХ!' : TRAITS[hovered.type] ? ' · ' + TRAITS[hovered.type] : ''}`;
+    const label = `${ename(hovered)}${hovered.elite ? ' (мини-босс)' : ''} · ${hovered.lvl} ур. · ${fmt(hovered.hp)}/${fmt(hovered.max)}${hovered.windup ? ' · ЗАМАХ!' : TRAITS[hovered.type] ? ' · ' + TRAITS[hovered.type] : ''}${hostile(hovered) ? '' : ' · не нападёт первым'}`;
     ctx.font = '600 16px "PT Sans", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
     const w = ctx.measureText(label).width + 12, cx = clamp(sx + TILE / 2, w / 2, cv.width - w / 2), ty = sy > 24 ? sy - 2 : sy + TILE + 22;
     ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22);
