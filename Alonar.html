@@ -304,7 +304,7 @@ details.help summary { border-radius: var(--r-s); }
 <div class="game">
   <header>
     <h1>Alonar</h1>
-    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="v3Btn" class="tog" type="button" title="Трёхмерный вид поля">3D</button><button id="musBtn" class="tog" type="button">музыка</button></div></div>
+    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="v3Btn" class="tog" type="button" title="Трёхмерный вид поля">3D</button><button id="musBtn" class="tog" type="button">музыка</button><button id="orderBtn" class="tog" type="button" title="Переставить навыки по слотам">порядок</button></div></div>
   </header>
 
   <div class="bars">
@@ -332,7 +332,10 @@ details.help summary { border-radius: var(--r-s); }
     <button id="m-craft" data-p="craft">ремесло</button><span class="dot">·</span>
     <button id="m-quest" data-p="quest">задания</button><span class="dot">·</span>
     <button id="m-map" data-p="map">карта</button><span class="dot">·</span>
-    <button id="m-ach" data-p="ach">достижения</button>
+    <button id="m-ach" data-p="ach">достижения</button><span class="dot">·</span>
+    <button id="m-log" data-p="log">журнал</button><span class="dot">·</span>
+    <button id="m-codex" data-p="codex">кодекс</button><span class="dot">·</span>
+    <button id="m-settings" data-p="settings">настройки</button>
   </nav>
 
   <details class="help">
@@ -383,7 +386,7 @@ const NPC = { x: 9, y: 4, name: 'Трактирщик Горн' };
 const DIRS8 = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
 const ATTR = { END: 'Выносливость', STR: 'Сила', INT: 'Интеллект', AGI: 'Ловкость', SPI: 'Дух' };
 const ATTR_SHORT = { END: 'ВЫН', STR: 'СИЛ', INT: 'ИНТ', AGI: 'ЛОВ', SPI: 'ДУХ' };
-const BODY = { HEAD: 'Голова', NECK: 'Шея', BACK: 'Спина', BODY: 'Тело', BELT: 'Пояс', ARMS: 'Руки', RING1: 'Кольцо', SHOES: 'Обувь' };
+const BODY = { HEAD: 'Голова', NECK: 'Шея', BACK: 'Спина', BODY: 'Тело', BELT: 'Пояс', ARMS: 'Руки', RING1: 'Кольцо', RING2: 'Кольцо II', SHOES: 'Обувь' };
 const OLD_KEYS = ['alonar-save-v3', 'alonar-save-v2', 'alonar-save-v1'], ROSTER_KEY = 'alonar-roster-v1', CHAR_KEY = (id) => `alonar-hero-${id}`, MAX_HEROES = 8;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -392,6 +395,13 @@ const RES = {
   rage:   { name: 'Ярость',  gen: 'ярости',  short: 'ЯР', color: 'var(--rage)',   canvas: '#ff9a5a' },
   energy: { name: 'Энергия', gen: 'энергии', short: 'ЭН', color: 'var(--energy)', canvas: '#ffe070' },
 };
+// Global difficulty: scales enemy HP/damage and drop quality. Stored on the save as S.diff.
+const DIFFICULTY = {
+  normal:    { name: 'Обычный', hp: 1,   dmg: 1,   drop: 1 },
+  hard:      { name: 'Сложный', hp: 1.5, dmg: 1.3, drop: 1.2 },
+  nightmare: { name: 'Кошмар',  hp: 2.2, dmg: 1.6, drop: 1.5 },
+};
+const difficulty = () => DIFFICULTY[(S && S.diff) || 'normal'];
 
 // ---------- rarity (the Quality enum from the Android code) ----------
 const QUALITY = {
@@ -459,7 +469,7 @@ Object.assign(WEAPON_KINDS, {
 });
 // Which weapons a class finds most often (55% of weapon drops come from its own list).
 const CLASS_WEAPONS = { mage: ['staff', 'wand'], warrior: ['sword', 'greatsword', 'axe', 'spear'], paladin: ['mace', 'warhammer', 'sword'], priest: ['staff', 'wand', 'mace'],
-  ranger: ['bow', 'shortbow', 'longbow', 'crossbow'], robber: ['dagger', 'twindaggers', 'sword'], druid: ['staff', 'spear', 'wand'], summoner: ['staff', 'wand'] };
+  ranger: ['bow', 'shortbow', 'longbow', 'crossbow'], robber: ['dagger', 'twindaggers', 'sword'], druid: ['staff', 'spear', 'wand'], summoner: ['staff', 'wand'], necromancer: ['staff', 'wand'] };
 const ARMOR_KINDS = {
   HEAD:  { names: [['Шапка', 'Повязка'], ['Капюшон', 'Шишак'], ['Шлем', 'Барбют'], ['Корона', 'Великий шлем']], armor: 1.5 },
   NECK:  { names: [['Амулет', 'Бусы'], ['Оберег', 'Подвеска'], ['Талисман', 'Кулон'], ['Медальон', 'Реликварий']] },
@@ -467,6 +477,7 @@ const ARMOR_KINDS = {
   BODY:  { names: [['Куртка', 'Рубаха'], ['Кольчуга', 'Бригантина'], ['Латы', 'Чешуйчатый доспех'], ['Доспех', 'Полный доспех']], armor: 3 },
   BELT:  { names: [['Пояс', 'Кушак'], ['Ремень', 'Пояс воина'], ['Широкий пояс', 'Боевой пояс'], ['Пояс чемпиона', 'Пояс титана']], armor: 0.8 },
   RING1: { names: [['Кольцо', 'Колечко'], ['Перстень', 'Печатка'], ['Перстень с камнем', 'Кольцо силы'], ['Кольцо власти', 'Перстень мага']] },
+  RING2: { names: [['Кольцо', 'Колечко'], ['Перстень', 'Печатка'], ['Перстень с камнем', 'Кольцо силы'], ['Кольцо власти', 'Перстень мага']] },
   SHOES: { names: [['Сапоги', 'Башмаки'], ['Ботфорты', 'Сапоги следопыта'], ['Поножи', 'Латные сапоги'], ['Сабатоны', 'Сапоги бури']], armor: 1 },
 };
 // Relics come only from dungeon chests: no shop sells them and no recipe makes them.
@@ -489,8 +500,8 @@ const RELICS = [
 const RELIC_ODDS = [['UNIQUE', 60], ['LEGENDARY', 35], ['MYTHICAL', 5]];
 const SUFFIX = { STR: 'силы', AGI: 'ловкости', INT: 'разума', SPI: 'духа', END: 'стойкости' };
 const LEG_NAMES = ['Рассвет', 'Гроза', 'Пепел', 'Иней', 'Клык', 'Шёпот', 'Буря', 'Эхо', 'Полночь', 'Искра', 'Сумрак', 'Звездопад'];
-const CLASS_WEAPON = { mage: 'staff', warrior: 'sword', paladin: 'mace', priest: 'staff', ranger: 'bow', robber: 'dagger', druid: 'staff', summoner: 'staff' };
-const CLASS_MAIN = { mage: 'INT', warrior: 'STR', paladin: 'STR', priest: 'SPI', ranger: 'AGI', robber: 'AGI', druid: 'INT', summoner: 'INT' };
+const CLASS_WEAPON = { mage: 'staff', warrior: 'sword', paladin: 'mace', priest: 'staff', ranger: 'bow', robber: 'dagger', druid: 'staff', summoner: 'staff', necromancer: 'staff' };
+const CLASS_MAIN = { mage: 'INT', warrior: 'STR', paladin: 'STR', priest: 'SPI', ranger: 'AGI', robber: 'AGI', druid: 'INT', summoner: 'INT', necromancer: 'INT' };
 
 // ---------- pixel glyphs for skill icons (12×12, drawn 2× into 32px frames) ----------
 const GLYPHS = {
@@ -530,6 +541,7 @@ const PAL = {
   robber:  { bg: '#2a1f33', a: '#cfcfd8', b: '#8a6a4a', c: '#7a5a9a' },
   druid:   { bg: '#17382a', a: '#d8e8c8', b: '#7ad1a0', c: '#4a7a5a' },
   summoner:{ bg: '#3a2450', a: '#e8d8ff', b: '#a088d8', c: '#8fd3ff' },
+  necromancer:{ bg: '#1c2a1c', a: '#d8e8c0', b: '#7ad17a', c: '#5a9a6a' },
 };
 
 // ---------- classes (the six from the README) ----------
@@ -557,6 +569,36 @@ const NUMK = 10;
 const fmt = (n) => Math.round(n).toLocaleString('ru-RU');
 const petDmg = (p) => Math.round((PETS[p.type].dmg + PETS[p.type].dmgL * p.lvl) * (1 + ((p.buff || 0) + (p.pow || 0)) / 100) * NUMK);
 const petMaxHp = (p) => Math.round((PETS[p.type].hp + PETS[p.type].hpL * p.lvl) * NUMK);
+// Meta pets: permanent companions for any class, unlocked account-wide and chosen per hero.
+const META_PETS = {
+  wolf:      { name: 'Волк-компаньон', sprite: 'en_wolf', color: '#8fd16a', dmg: [6, 2.0], range: 1, cd: 6, desc: 'Кусает ближайшего врага' },
+  raven:     { name: 'Ворон-разведчик', sprite: 'en_bat', color: '#a88ae8', buff: { kind: 'crit', value: 4, turns: 5 }, cd: 14, desc: 'Периодически повышает ваш крит' },
+  elemental: { name: 'Элементаль', sprite: 'en_ghost', color: '#8fd3ff', dmg: [10, 2.4], range: 2, cd: 10, cost: 20000, desc: 'Стреляет по врагам с дистанции 2' },
+  dragonet:  { name: 'Дракончик', sprite: 'en_golem', color: '#ff9a5a', dmg: [13, 3.0], range: 1, burn: 1, cd: 8, desc: 'Бьёт и поджигает цель' },
+};
+const META_KEY = 'alonar_metapets';
+function loadMetaPets() { try { return JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch (e) { return {}; } }
+function saveMetaPets(m) { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch (e) {} }
+function metaUnlocked(id) { return !!loadMetaPets()[id]; }
+function unlockMetaPet(id) { const m = loadMetaPets(); if (!m[id]) { m[id] = 1; saveMetaPets(m); return true; } return false; }
+function buyMetaPet(id) { const mp = META_PETS[id]; if (!mp) return; if (mp.cost && !pay(mp.cost)) return; if (unlockMetaPet(id)) { S.metaPet = id; log(`Питомец «${mp.name}» теперь с вами.`); } }
+function metaPetTick() {
+  if (!S.metaPet) return;
+  const mp = META_PETS[S.metaPet]; if (!mp || !metaUnlocked(S.metaPet)) return;
+  S.metaCd = Math.max(0, (S.metaCd || 0) - 1);
+  if (S.metaCd > 0) return;
+  const h = S.hero;
+  if (mp.buff) { S.hero.buffs = S.hero.buffs.filter((b) => b.name !== `Питомец: ${mp.name}`); S.hero.buffs.push({ ...mp.buff, name: `Питомец: ${mp.name}` }); float(h.x, h.y - 0.5, mp.name, mp.color); S.metaCd = mp.cd || 14; return; }
+  const foes = S.boars.filter((b) => b.alive && hostile(b) && cheb(b, h) <= (mp.range || 1));
+  if (!foes.length) return;
+  const t = foes.sort((a, b) => cheb(a, h) - cheb(b, h))[0];
+  const dmg = Math.max(1, Math.round((mp.dmg[0] + mp.dmg[1] * h.lvl) * NUMK * (1 - (ETYPES[t.type].armor || 0) / 100)));
+  t.hp -= dmg; dealt(dmg, { hit: true, by: mp.name });
+  float(t.x, t.y, `−${fmt(dmg)}`, mp.color, { size: 20, pop: true });
+  if (mp.burn && t.hp > 0) t.burning = 3;
+  if (t.hp <= 0) killEnemy(t);
+  S.metaCd = mp.cd || 6;
+}
 
 const CLASSES = {
   mage: {
@@ -671,6 +713,23 @@ const CLASSES = {
       { id: 'bond', name: 'Жизненная связь', g: 'RING', school: 'bond', lvl: 6, cost: 25, cd: 12, target: 'self', petBond: { value: 30, turns: 10 }, desc: 'Урон питомца лечит вас: 30% на 10 ходов.' },
     ],
   },
+  necromancer: {
+    name: 'Некромант', acc: 'некроманта', res: 'mana', weapon: 'staff', reward: ['staff', 'ring'],
+    base: { END: 10, STR: 4, INT: 11, AGI: 5, SPI: 8 }, grow: { END: 2, STR: 1, INT: 3, AGI: 1, SPI: 2 },
+    blurb: 'Повелитель мёртвых: проклятия, тёмная магия и слуги из костей.',
+    skills: [
+      { id: 'strike', name: 'Удар посохом', g: 'STAFF', school: 'bones', lvl: 1, cost: 0, target: 'enemy', weapon: 1, desc: 'Атака экипированным оружием.' },
+      { id: 'decay', name: 'Разложение', g: 'DROP', school: 'curse', lvl: 1, cost: 12, range: 4, target: 'enemy', dot: [7, 4], scale: 'INT', desc: 'Проклятие гниения терзает цель 4 хода.' },
+      { id: 'siphon', name: 'Кража жизни', g: 'HEART', school: 'dark', lvl: 1, cost: 15, cd: 2, range: 3, target: 'enemy', dmg: [13, 18], scale: 'INT', lifesteal: 40, desc: 'Тёмный удар, лечит 40% нанесённого урона.' },
+      { id: 'bonespear', name: 'Костяное копьё', g: 'ARROW', school: 'bones', lvl: 2, cost: 12, cd: 1, range: 4, target: 'enemy', dmg: [10, 14], scale: 'INT', pierce: 20, desc: 'Костяной снаряд, игнорирует 20% брони.' },
+      { id: 'fear', name: 'Ужас', g: 'EYE', school: 'curse', lvl: 2, cost: 16, cd: 5, range: 3, target: 'enemy', stun: 2, desc: 'Парализует цель страхом на 2 хода.' },
+      { id: 'summonspirit', name: 'Призвать духа', g: 'SKULL', school: 'dark', lvl: 3, cost: 30, cd: 6, target: 'self', summon: 'spirit', desc: 'Призывает призрака: бьёт издалека на 3 клетки.' },
+      { id: 'lifedrain', name: 'Всплеск тьмы', g: 'FAN', school: 'dark', lvl: 4, cost: 25, cd: 3, target: 'self', aoe: 1, dmg: [18, 24], scale: 'INT', lifesteal: 20, desc: 'Тьма по области вокруг, лечит 20% урона.' },
+      { id: 'summongolem', name: 'Костяной голем', g: 'HAMMER', school: 'bones', lvl: 4, cost: 40, cd: 8, target: 'self', summon: 'golem', desc: 'Призывает костяного голема: медленный, но мощный.' },
+      { id: 'deathpact', name: 'Пакт смерти', g: 'RING', school: 'curse', lvl: 5, cost: 15, cd: 14, target: 'self', buff: { kind: 'dmg', value: 40, turns: 6 }, desc: '+40% к урону на 6 ходов.' },
+      { id: 'grave', name: 'Могильный хлад', g: 'WIND', school: 'bones', lvl: 6, cost: 30, cd: 6, target: 'self', aoe: 2, dmg: [24, 32], scale: 'INT', stun: 1, desc: 'Леденящий взрыв по всем врагам в радиусе 2, оглушает.' },
+    ],
+  },
 };
 const BUFF_NAME = { dmg: 'Урон', armor: 'Броня', crit: 'Крит', dodge: 'Уклонение', regen: 'Обновление' };
 
@@ -747,6 +806,11 @@ const TREES = {
     T('spirits', 'Духи', 'SPI', [tal('Голоса духов', 5, 'power', 4), tal('Мудрость духов', 5, 'stat', 2), tal('Эфирная связь', 3, 'regen', 1), tal('Духовный щит', 3, 'armor', 3), tal('Астральный вихрь', 1, 'cd', 2)]),
     T('bond', 'Связь', 'END', [tal('Единение', 5, 'cost', 8), tal('Выносливость', 5, 'stat', 2), tal('Общая кровь', 3, 'heal', 5), tal('Щит призывателя', 3, 'armor', 3), tal('Неразрывная связь', 1, 'stun', 1)]),
   ],
+  necromancer: [
+    T('curse', 'Проклятия', 'INT', [tal('Гниль', 5, 'power', 4), tal('Тёмное знание', 5, 'stat', 2), tal('Истощение', 3, 'regen', 1), tal('Зараза', 3, 'dot', 5), tal('Слово смерти', 1, 'dot', 50)]),
+    T('dark', 'Тьма', 'SPI', [tal('Мощь тьмы', 5, 'power', 4), tal('Мудрость тьмы', 5, 'stat', 2), tal('Вампиризм', 3, 'lifesteal', 2), tal('Жажда', 3, 'heal', 5), tal('Бездна', 1, 'cd', 2)]),
+    T('bones', 'Кости', 'END', [tal('Костяная броня', 5, 'cost', 8), tal('Крепость', 5, 'stat', 2), tal('Щитоносец мёртвых', 3, 'armor', 3), tal('Живучесть', 3, 'hp', 3), tal('Повелитель мёртвых', 1, 'empower', 25)]),
+  ],
 };
 
 // ---------- sprite recolors ----------
@@ -766,6 +830,7 @@ const LOOKS = {
   robber:  { hair: ['#5c5664', '#46404e', '#322e3a', '#1e1b24'], tunic: ['#8a6aa8', '#664a84', '#46325e', '#2a1e3a'], pants: ['#4e4e58', '#3a3a42', '#28282e', '#18181c'] },
   druid:   { hair: ['#7a5a34', '#5a3e24', '#3e2a18', '#241810'], tunic: ['#7ad18a', '#54b06a', '#3a8a4e', '#226032'], pants: ['#8a7a4a', '#6a5a34', '#4a3e24', '#2c2416'] },
   summoner:{ hair: ['#c8b0ff', '#9a80d8', '#6a50a8', '#3e2a68'], tunic: ['#b08ae8', '#8460c0', '#584090', '#302058'], pants: ['#6a5a88', '#4a3e60', '#322840', '#1c1624'] },
+  necromancer:{ hair: ['#d8d8d0', '#b8b8b0', '#888880', '#585850'], tunic: ['#7ad17a', '#54a854', '#3a7a3c', '#1e4e22'], pants: ['#3a3a42', '#2a2a30', '#1c1c20', '#101014'] },
 };
 // Skins: 3 per class (default + two unlockable variants dropped by bosses).
 const SKINS = {
@@ -809,12 +874,34 @@ const SKINS = {
     arcane:  { name: 'Арканный', look: { tunic: ['#a0e8ff', '#68b8e8', '#3880b0', '#104a78'], pants: ['#386088', '#264060', '#162838', '#0a141c'] } },
     void:    { name: 'Пустотный', look: { tunic: ['#b0a0e8', '#7868c0', '#463e90', '#221e5e'], pants: ['#3a3270', '#26224e', '#161430', '#0a0a1c'] } },
   },
+  necromancer: {
+    classic: { name: 'Классический' },
+    bone:  { name: 'Костяной', look: { tunic: ['#e8e8d8', '#c0c0b0', '#8a8a78', '#4a4a3c'], pants: ['#6a6a58', '#48483a', '#2a2a20', '#12120c'] } },
+    lich:  { name: 'Лич', look: { tunic: ['#7ad17a', '#54a854', '#3a7a3c', '#1e4e22'], pants: ['#d8e8c0', '#a8c088', '#789060', '#3a4a28'] } },
+  },
 };
 const SKIN_KEY = 'alonar_skins';
 function loadSkins() { try { return JSON.parse(localStorage.getItem(SKIN_KEY) || '{}'); } catch (e) { return {}; } }
 function saveSkins(s) { try { localStorage.setItem(SKIN_KEY, JSON.stringify(s)); } catch (e) {} }
+// ---------- shared bank: a stash in localStorage shared by all heroes ----------
+const BANK_KEY = 'alonar-bank-v1';
+function loadBank() { try { const b = JSON.parse(localStorage.getItem(BANK_KEY)); return (b && b.items) ? b : { money: 0, items: [] }; } catch (e) { return { money: 0, items: [] }; } }
+function saveBank(b) { try { localStorage.setItem(BANK_KEY, JSON.stringify(b)); } catch (e) {} }
+function bankDeposit(uid) { const it = removeItem(uid); if (!it) return; returnRune(uid); const b = loadBank(); b.items.push(it); saveBank(b); log(`В банк: ${idef(it).name}.`); }
+function bankWithdraw(i) { const b = loadBank(), it = b.items.splice(i, 1)[0]; if (!it) return; it.uid = S.uid++; if (addItem(it)) { saveBank(b); log(`Из банка: ${idef(it).name}.`); } else { b.items.push(it); saveBank(b); log('Инвентарь полон.'); } }
+function bankGold(put) { const b = loadBank(); if (put) { b.money += S.money; S.money = 0; log(`В банк положено всё золото.`); } else { S.money += b.money; b.money = 0; log(`Из банка взято всё золото.`); } saveBank(b); SFX.play('coin'); }
 function isSkinUnlocked(cls, id) { return id === 'classic' || !!loadSkins()[cls + ':' + id]; }
 function unlockSkin(cls, id) { const s = loadSkins(); if (!s[cls + ':' + id]) { s[cls + ':' + id] = 1; saveSkins(s); return true; } return false; }
+// ---------- titles: unlocked by achievements, stored in localStorage, chosen per hero ----------
+const TITLES = {
+  first: 'Новобранец', hunter: 'Охотник', slayer: 'Истребитель', lvl10: 'Ученик', lvl30: 'Ветеран', lvl60: 'Легенда',
+  bossall: 'Освободитель', eternal: 'Властелин Вечности', reinc: 'Возрождённый', rich: 'Богач', fullset: 'Коллекционер',
+  dungeon10: 'Покоритель глубин', arena5: 'Чемпион арены', myth: 'Ловец легенд',
+};
+const TITLE_KEY = 'alonar_titles';
+function loadTitles() { try { return JSON.parse(localStorage.getItem(TITLE_KEY) || '{}'); } catch (e) { return {}; } }
+function saveTitles(t) { try { localStorage.setItem(TITLE_KEY, JSON.stringify(t)); } catch (e) {} }
+function unlockTitle(id) { const t = loadTitles(); if (TITLES[id] && !t[id]) { t[id] = 1; saveTitles(t); return true; } return false; }
 const ENEMY_LOOKS = {
   bandit:   { hair: ['#d0483a', '#a8322a', '#7a2018', '#4a140e'], tunic: ['#8a6e52', '#6a523a', '#4a3826', '#2c2016'], pants: ['#5a5a62', '#44444c', '#2e2e34', '#1c1c20'], skin: ['#e8c094', '#d09a68', '#b07444'] },
   skeleton: { hair: ['#f2efe6', '#d8d3c4', '#aea896', '#7a7466'], skin: ['#ece8dc', '#cbc5b4', '#a49d8a'], eyes: ['#e03a2a'], tunic: ['#6a6a5e', '#54544a', '#3c3c34', '#26261f'], pants: ['#d8d3c4', '#c0baa8', '#9a9482', '#6e6858'] },
@@ -830,6 +917,9 @@ const ENEMY_LOOKS = {
   archdemon: { hair: ['#ff2a2a', '#d81a1a', '#9a0e0e', '#5a0606'], tunic: ['#3a0a1a', '#2a0614', '#1c040e', '#100208'], pants: ['#2a0a0a', '#1e0606', '#140404', '#0a0202'], skin: ['#c87888', '#a05868', '#783848'], eyes: ['#ff2a5a'] },
   eternalguard: { hair: ['#ffd700', '#d4af37', '#9a7a1a', '#5e4a0a'], tunic: ['#c8c0d8', '#9a90b0', '#6a6080', '#3a3050'], pants: ['#3a3050', '#2a2040', '#1c1430', '#100a1c'], skin: ['#e8e0f0', '#c0b8d0', '#988fa8'], eyes: ['#ffd700'] },
   astralguard: { hair: ['#8fd3ff', '#6ab0e8', '#4a7ab0', '#2a4a78'], tunic: ['#c8e0ff', '#98b8e0', '#6888b0', '#385878'], pants: ['#385878', '#284060', '#1c2c48', '#101a2c'], skin: ['#d8e8f8', '#b0c8e0', '#88a0c0'], eyes: ['#8fd3ff'] },
+  shielder: { hair: ['#d8d8d8', '#a8a8a8', '#787878', '#484848'], tunic: ['#6a7a9a', '#4a5a7a', '#34445a', '#202c3a'], pants: ['#4a5a7a', '#34445a', '#262e40', '#181c28'], skin: ['#e0c094', '#c08a58', '#986838'], eyes: ['#8fd3ff'] },
+  shaman:   { hair: ['#7a3a2a', '#5a2818', '#3e1c10', '#241008'], tunic: ['#c89a3a', '#a87828', '#785818', '#463010'], pants: ['#6a5a3a', '#4a3e28', '#342c1c', '#201a10'], skin: ['#e0b080', '#c08858', '#986838'], eyes: ['#ffe04a'] },
+  dungeonkeeper: { hair: ['#c8a040', '#a07828', '#785818', '#463010'], tunic: ['#8a2a5a', '#641e40', '#44142a', '#280a18'], pants: ['#3a2a40', '#2a1c30', '#1c1220', '#100a14'], skin: ['#c8a090', '#a07868', '#785048'], eyes: ['#ff40ff'] },
 };
 const EXTRA_PIX = {
   en_bat: { pal: { a: '#5a4a6a', b: '#2a1e34', e: '#ff4040' }, rows: ['', '', '', 'b..............b', 'bb....a..a....bb', 'bab...aaaa...bab', 'baab..aeea..baab', 'baaabaaaaaabaaab', '.baaaaaaaaaaaab.', '..baaabaabaaab..', '...bb..aa..bb...', '.......bb.......'] },
@@ -897,13 +987,19 @@ Object.assign(ETYPES, {
   champion: { name: 'Боец арены', verb: 'атакует', hp: [50, 16], dmg: [2, 4, 5.5], xp: 2, aggro: 30, armor: 10, human: 1, junk: ['coins'] },
   snake:    { name: 'Лесная змея', verb: 'жалит', hp: [14, 7], dmg: [1, 2, 5.5], xp: 1.1, aggro: 5, speed: 2, poison: 1, junk: ['venom'] },
   fungus:   { name: 'Споровик', verb: 'обстреливает спорами', hp: [18, 8], dmg: [1, 2, 6], xp: 1.2, aggro: 5, range: 2, poison: 1, junk: ['spores'] },
+  dungeonkeeper: { name: 'Хранитель подземелья', verb: 'разрывает', hp: [60, 18], dmg: [4, 7, 7.5], xp: 3, aggro: 60, armor: 25, human: 1, summon: { type: 'golem', every: 6, n: 1 }, charge: 3, junk: ['ore', 'bone'] },
+  shielder: { name: 'Щитоносец', verb: 'таранит щитом', hp: [28, 12], dmg: [2, 4, 7], xp: 1.5, aggro: 5, armor: 30, human: 1, shield: 1, junk: ['ore', 'coins'] },
+  shaman:   { name: 'Шаман', verb: 'проклинает', hp: [18, 8], dmg: [1, 3, 6], xp: 1.4, aggro: 6, range: 3, human: 1, heal: 6, junk: ['herb'] },
+  thornbeast: { name: 'Шипастый зверь', verb: 'рвёт шипами', hp: [26, 11], dmg: [2, 4, 7], xp: 1.5, aggro: 5, speed: 1, reflect: 1, junk: ['hide', 'bone'] },
+  blinker:  { name: 'Мерцающий дух', verb: 'леденит', hp: [16, 7], dmg: [2, 3, 7], xp: 1.3, aggro: 6, speed: 2, teleport: 1, junk: ['bone'] },
+  frostwisp: { name: 'Морозный вихрь', verb: 'морозит', hp: [20, 8], dmg: [1, 3, 6], xp: 1.4, aggro: 6, range: 3, slow: 1, junk: ['herb', 'spores'] },
 });
 const BOSS_TYPES = ['boss', 'arachna', 'chief', 'lich', 'frostboar', 'darklord', 'witch', 'firelord', 'colossus', 'dragonknight', 'abysslord', 'archdemon', 'eternalguard', 'astralguard'];
 // Mini-bosses: elite versions of regular enemies. Higher level, triple health, harder hits, enrage below 30%.
 const ELITE_NAMES = { boar: 'Клыкастый вожак', wolf: 'Вожак стаи', spider: 'Паучиха-ткачиха', bandit: 'Атаман бандитов', skeleton: 'Костяной рыцарь' };
 const ELITE_ODDS = [['EXPENSIVE', 35], ['RARE', 40], ['UNIQUE', 18], ['LEGENDARY', 6], ['MYTHICAL', 1]];
 const MAX_ELITES = 3;
-Object.assign(ELITE_NAMES, { bat: 'Ночной кровопийца', golem: 'Древний голем', ghost: 'Плачущая тень', cultist: 'Верховный культист', snake: 'Гигантская змея', fungus: 'Древний споровик' });
+Object.assign(ELITE_NAMES, { bat: 'Ночной кровопийца', golem: 'Древний голем', ghost: 'Плачущая тень', cultist: 'Верховный культист', snake: 'Гигантская змея', fungus: 'Древний споровик', dungeonkeeper: 'Древний хранитель', shielder: 'Непробиваемый щитоносец', shaman: 'Старейшина шаманов', thornbeast: 'Игольчатый зверь', blinker: 'Призрак разлома', frostwisp: 'Ледяной вихрь' });
 
 // ---------- crafting materials and recipes ----------
 const MATS = {
@@ -955,6 +1051,19 @@ const RECIPES = [
   { id: 'myth2', name: 'Мифический доспех', slot: 'BODY', need: { mark: 6, seal: 1, fang: 1, shard: 1 }, q: 'MYTHICAL', minStars: 3, desc: 'Мифический доспех вашего уровня, от 3★.' },
   { id: 'antidote', name: 'Противоядие', need: { venom: 1, herb: 1 }, out: 'use', use: 'antidote', desc: 'Снимает яд. Страховка против змей, пауков и культистов.' },
   { id: 'keen', name: 'Настой зоркости', need: { herb: 3, venom: 1 }, out: 'use', use: 'keen', desc: '+20% к шансу крита на 30 ходов.' },
+  { id: 'speedpot', name: 'Зелье скорости', need: { herb: 2, venom: 1 }, out: 'use', use: 'speed', desc: 'Ускоряет передвижение на 20 ходов.' },
+  { id: 'invispot', name: 'Зелье невидимости', need: { silk: 3, herb: 1 }, out: 'use', use: 'invis', desc: 'Враги теряют вас из виду на 20 ходов.' },
+  { id: 'telepot', name: 'Свиток телепортации', need: { bone: 2, silk: 2 }, out: 'use', use: 'tele', desc: 'Мигнуть на случайную проходимую клетку рядом.' },
+  { id: 'luckpot', name: 'Зелье удачи', need: { starherb: 1, herb: 3 }, out: 'use', use: 'luck', desc: '+шанс на лучший дроп на 30 ходов.' },
+];
+// ---------- transmutation: turn a stockpile of common materials into rarer ones ----------
+const TRANSMUTE = [
+  { id: 't_bone_ore', need: { bone: 5 }, out: 'ore', n: 1, desc: '5 костей → 1 руда' },
+  { id: 't_herb_silk', need: { herb: 5 }, out: 'silk', n: 1, desc: '5 трав → 1 шёлк' },
+  { id: 't_ore_mark', need: { ore: 5 }, out: 'mark', n: 1, desc: '5 руды → 1 знак вожака' },
+  { id: 't_silk_starherb', need: { silk: 5 }, out: 'starherb', n: 1, desc: '5 шёлка → 1 звёздная трава' },
+  { id: 't_herb_starherb', need: { herb: 8 }, out: 'starherb', n: 1, desc: '8 трав → 1 звёздная трава' },
+  { id: 't_coins_ore', need: { coins: 6 }, out: 'ore', n: 1, desc: '6 монет → 1 руда' },
 ];
 // ---------- item sets: 8 pieces per set, bonuses at 2 / 4 / 6 / 8 equipped ----------
 const SETS = [
@@ -1006,6 +1115,39 @@ const SETS = [
   { id: 'spiritcaller', cls: 'summoner', lvl: 50, name: 'Ризы духов', of: 'духов', kind: 'staff',
     pieces: { HEAD: 'Венец', NECK: 'Кулон', BACK: 'Мантия', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Перстень', SHOES: 'Туфли' },
     bonus: [[2, { 'power:spirits': 10 }], [4, { regen: 3, 'stat:SPI': 10 }], [6, { 'power:all': 15 }], [8, { 'power:spirits': 25, regen: 5 }]] },
+  { id: 'pyrearch', cls: 'mage', lvl: 60, name: 'Венец Пироманта', of: 'пироманта', kind: 'staff',
+    pieces: { HEAD: 'Корона', NECK: 'Амулет', BACK: 'Мантия', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Перстень', SHOES: 'Туфли' },
+    bonus: [[2, { 'power:fire': 15 }], [4, { crit: 8, 'stat:INT': 12 }], [6, { 'power:all': 20, cost: 10 }], [8, { 'power:fire': 30, 'stat:INT': 20, crit: 5 }]] },
+  { id: 'warlord', cls: 'warrior', lvl: 60, name: 'Доспех вождя', of: 'вождя', kind: 'sword',
+    pieces: { HEAD: 'Шлем', NECK: 'Горжет', BACK: 'Плащ', BODY: 'Латы', BELT: 'Пояс', ARMS: 'Меч', RING1: 'Печатка', SHOES: 'Сабатоны' },
+    bonus: [[2, { lifesteal: 5 }], [4, { crit: 8, 'stat:STR': 12 }], [6, { 'power:all': 20 }], [8, { lifesteal: 10, 'stat:STR': 20 }]] },
+  { id: 'sunreign', cls: 'paladin', lvl: 60, name: 'Облачение Солнца', of: 'солнца', kind: 'mace',
+    pieces: { HEAD: 'Корона', NECK: 'Реликварий', BACK: 'Плащ', BODY: 'Латы', BELT: 'Пояс', ARMS: 'Булава', RING1: 'Перстень', SHOES: 'Сапоги' },
+    bonus: [[2, { 'power:ret': 12 }], [4, { hp: 10, armor: 8 }], [6, { 'power:all': 20 }], [8, { 'power:holy': 30, hp: 15 }]] },
+  { id: 'voidlight', cls: 'priest', lvl: 60, name: 'Ризы Сумерек', of: 'сумерек', kind: 'staff',
+    pieces: { HEAD: 'Капюшон', NECK: 'Чётки', BACK: 'Покров', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Кольцо', SHOES: 'Туфли' },
+    bonus: [[2, { 'power:punish': 12 }], [4, { crit: 8, 'stat:SPI': 12 }], [6, { 'power:all': 20 }], [8, { 'power:punish': 30, lifesteal: 8 }]] },
+  { id: 'stormwatch', cls: 'ranger', lvl: 60, name: 'Доспех Грозового Дозора', of: 'грозового дозора', kind: 'bow',
+    pieces: { HEAD: 'Капюшон', NECK: 'Амулет', BACK: 'Накидка', BODY: 'Доспех', BELT: 'Пояс', ARMS: 'Лук', RING1: 'Кольцо', SHOES: 'Сапоги' },
+    bonus: [[2, { crit: 6 }], [4, { dodge: 8, 'stat:AGI': 12 }], [6, { 'power:marks': 20 }], [8, { crit: 15, 'stat:AGI': 20 }]] },
+  { id: 'shadowmaster', cls: 'robber', lvl: 60, name: 'Плащ Владыки Тени', of: 'владыки тени', kind: 'dagger',
+    pieces: { HEAD: 'Капюшон', NECK: 'Амулет', BACK: 'Плащ', BODY: 'Куртка', BELT: 'Пояс', ARMS: 'Кинжал', RING1: 'Перстень', SHOES: 'Сапоги' },
+    bonus: [[2, { dodge: 6 }], [4, { crit: 8, 'stat:AGI': 12 }], [6, { 'power:all': 20 }], [8, { crit: 15, 'stat:AGI': 20, dodge: 5 }]] },
+  { id: 'worldtree', cls: 'druid', lvl: 60, name: 'Одеяния Мирового Древа', of: 'мирового древа', kind: 'staff',
+    pieces: { HEAD: 'Венец', NECK: 'Кулон', BACK: 'Мантия', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Перстень', SHOES: 'Сандалии' },
+    bonus: [[2, { 'power:grove': 12 }], [4, { regen: 4, 'stat:SPI': 12 }], [6, { heal: 15 }], [8, { 'power:grove': 30, 'stat:SPI': 20 }]] },
+  { id: 'eldritch', cls: 'summoner', lvl: 60, name: 'Одеяния Потустороннего', of: 'потустороннего', kind: 'staff',
+    pieces: { HEAD: 'Венец', NECK: 'Кулон', BACK: 'Мантия', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Перстень', SHOES: 'Туфли' },
+    bonus: [[2, { 'power:beasts': 12 }], [4, { hp: 10, 'stat:INT': 12 }], [6, { 'power:all': 20 }], [8, { 'power:beasts': 30, 'stat:INT': 20 }]] },
+  { id: 'graverobes', cls: 'necromancer', lvl: 10, name: 'Одеяния могильщика', of: 'могильщика', kind: 'staff',
+    pieces: { HEAD: 'Капюшон', NECK: 'Амулет', BACK: 'Накидка', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Кольцо', SHOES: 'Сандалии' },
+    bonus: [[2, { 'power:curse': 8 }], [4, { regen: 2, 'stat:INT': 8 }], [6, { 'power:all': 10 }], [8, { 'power:curse': 20, 'stat:INT': 15 }]] },
+  { id: 'boneplate', cls: 'necromancer', lvl: 50, name: 'Костяные латы', of: 'костяных лат', kind: 'staff',
+    pieces: { HEAD: 'Шлем', NECK: 'Амулет', BACK: 'Накидка', BODY: 'Латы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Кольцо', SHOES: 'Сапоги' },
+    bonus: [[2, { 'power:bones': 10 }], [4, { armor: 5, 'stat:END': 10 }], [6, { 'power:all': 15 }], [8, { 'power:bones': 25, hp: 10 }]] },
+  { id: 'deathmantle', cls: 'necromancer', lvl: 60, name: 'Мантия смерти', of: 'мантии смерти', kind: 'staff',
+    pieces: { HEAD: 'Капюшон', NECK: 'Амулет', BACK: 'Мантия', BODY: 'Ризы', BELT: 'Пояс', ARMS: 'Посох', RING1: 'Перстень', SHOES: 'Туфли' },
+    bonus: [[2, { 'power:dark': 15 }], [4, { crit: 8, 'stat:INT': 12 }], [6, { 'power:all': 20 }], [8, { 'power:dark': 30, 'stat:INT': 20, lifesteal: 6 }]] },
 ];
 const SET_BY_ID = Object.fromEntries(SETS.map((x) => [x.id, x]));
 const SET_ODDS = [['RARE', 60], ['UNIQUE', 30], ['LEGENDARY', 10]];
@@ -1075,6 +1217,17 @@ const QUESTS = [
 const BOUNTY = { title: 'Награда за головы', type: 'any', rel: -2, need: 10, xp: 500, reward: 'rare', goal: 'Убить врагов своего уровня или выше (−2) в любой земле',
   offer: 'Работы всегда хватает: убей десять тварей не слабее себя, и я заплачу хорошей вещью.',
   wait: 'Подойдёт любой враг твоего уровня или чуть ниже.', done: 'Держи награду. Приходи ещё.', repeat: 1 };
+// Repeatable side quests, offered by the innkeeper once the story is done.
+const SIDE_QUESTS = [
+  { title: 'Сбор трав', type: 'gather', mat: 'herb', need: 8, xp: 300, gold: 200, goal: 'Собрать трав',
+    offer: 'Травнице нужны свежие травы. Соберите 8 трав в лесах и на болотах.', done: 'Отличные травы! Держите награду.' },
+  { title: 'Зачистка логова', type: 'kill', enemy: 'wolf', need: 6, xp: 400, gold: 260, goal: 'Убить волков',
+    offer: 'Волки режут скот. Убейте 6 волков, и пастухи вздохнут спокойно.', done: 'Волков больше нет. Спасибо!' },
+  { title: 'Руда для кузни', type: 'gather', mat: 'ore', need: 6, xp: 350, gold: 240, goal: 'Добыть руды',
+    offer: 'Кузнецу не хватает руды. Добудьте 6 кусков руды в горах.', done: 'Хорошая руда — будет чем ковать.' },
+  { title: 'Кости для ритуала', type: 'kill', enemy: 'skeleton', need: 5, xp: 500, gold: 320, goal: 'Убить скелетов',
+    offer: 'Очистите кладбище: убейте 5 скелетов, и упыри успокоятся.', done: 'Упокоились бедняги. Держите награду.' },
+];
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -1084,6 +1237,14 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const inb = (x, y) => x >= 0 && y >= 0 && x < N && y < N;
 function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+// ---------- run seed: each run gets its own world/dungeon layouts ----------
+// RUN_SEED is the active seed for the currently loaded hero; S.seed persists it in the save.
+let RUN_SEED = 0;
+const randomSeed = () => (Math.random() * 0x7fffffff) >>> 0;
+const currentSeed = () => RUN_SEED || (RUN_SEED = randomSeed());
+// Mix a location's fixed seed with the run seed so every land stays distinct yet varies each run.
+const wseed = (base) => ((base ^ currentSeed()) >>> 0);
+const dailySeed = () => { const d = new Date(); return ((d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate()) * 2654435761) >>> 0; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function weighted(pairs) { const tot = pairs.reduce((s, p) => s + p[1], 0); let r = Math.random() * tot; for (const [k, w] of pairs) if ((r -= w) < 0) return k; return pairs[0][0]; }
 
@@ -1093,25 +1254,25 @@ PASSABLE.add(GT);
 TILE_SPRITE[GT] = 'road_0_0'; TILE_SPRITE[GV] = 'grave';
 const LOCS = [
   { id: 'valley', name: 'Долина Алонар', min: 1, max: 5, seed: 20211107, types: { boar: 6, wolf: 3 }, boss: 'boss', bossLvl: 5, theme: null },
-  { id: 'forest', name: 'Тёмный лес', min: 6, max: 10, seed: 7171, types: { wolf: 3, spider: 5, boar: 1, bat: 3, snake: 3 }, boss: 'arachna', bossLvl: 10, theme: 'forest', ridges: 3, woods: 34, graves: 0 },
+  { id: 'forest', name: 'Тёмный лес', min: 6, max: 10, seed: 7171, types: { wolf: 3, spider: 5, boar: 1, bat: 3, snake: 3, shaman: 2, thornbeast: 2 }, boss: 'arachna', bossLvl: 10, theme: 'forest', ridges: 3, woods: 34, graves: 0 },
   { id: 'tract', name: 'Разбойничий тракт', min: 11, max: 15, seed: 4242, types: { bandit: 6, wolf: 2, boar: 1, golem: 2 }, boss: 'chief', bossLvl: 15, theme: 'dry', ridges: 6, woods: 8, graves: 0 },
-  { id: 'crypt', name: 'Старое кладбище', min: 16, max: 20, seed: 1313, types: { skeleton: 6, spider: 2, bandit: 1, ghost: 4, bat: 2, fungus: 3 }, boss: 'lich', bossLvl: 20, theme: 'grave', ridges: 5, woods: 5, graves: 26 },
-  { id: 'peaks', name: 'Северные пики', min: 21, max: 25, seed: 9001, types: { wolf: 4, skeleton: 2, boar: 3, golem: 4 }, boss: 'frostboar', bossLvl: 25, theme: 'snow', ridges: 16, woods: 6, graves: 0 },
-  { id: 'cursed', name: 'Проклятые земли', min: 26, max: 30, seed: 6666, types: { skeleton: 4, spider: 3, bandit: 3, wolf: 2, ghost: 3, cultist: 4, snake: 2, fungus: 2 }, boss: 'darklord', bossLvl: 30, theme: 'cursed', ridges: 8, woods: 6, graves: 10 },
-  { id: 'bog', name: 'Затопленные болота', min: 31, max: 35, seed: 3107, types: { spider: 5, snake: 4, fungus: 3, cultist: 2, ghost: 2 }, boss: 'witch', bossLvl: 35, theme: 'forest', ridges: 2, woods: 22, graves: 0 },
+  { id: 'crypt', name: 'Старое кладбище', min: 16, max: 20, seed: 1313, types: { skeleton: 6, spider: 2, bandit: 1, ghost: 4, bat: 2, fungus: 3, shielder: 2, blinker: 3 }, boss: 'lich', bossLvl: 20, theme: 'grave', ridges: 5, woods: 5, graves: 26 },
+  { id: 'peaks', name: 'Северные пики', min: 21, max: 25, seed: 9001, types: { wolf: 4, skeleton: 2, boar: 3, golem: 4, frostwisp: 2, thornbeast: 2 }, boss: 'frostboar', bossLvl: 25, theme: 'snow', ridges: 16, woods: 6, graves: 0 },
+  { id: 'cursed', name: 'Проклятые земли', min: 26, max: 30, seed: 6666, types: { skeleton: 4, spider: 3, bandit: 3, wolf: 2, ghost: 3, cultist: 4, snake: 2, fungus: 2, shaman: 3, blinker: 2 }, boss: 'darklord', bossLvl: 30, theme: 'cursed', ridges: 8, woods: 6, graves: 10 },
+  { id: 'bog', name: 'Затопленные болота', min: 31, max: 35, seed: 3107, types: { spider: 5, snake: 4, fungus: 3, cultist: 2, ghost: 2, shaman: 3, thornbeast: 2 }, boss: 'witch', bossLvl: 35, theme: 'forest', ridges: 2, woods: 22, graves: 0 },
   { id: 'wastes', name: 'Огненные пустоши', min: 36, max: 40, seed: 5202, types: { golem: 5, skeleton: 3, bandit: 2, cultist: 3 }, boss: 'firelord', bossLvl: 40, theme: 'dry', ridges: 8, woods: 2, graves: 0 },
-  { id: 'tundra', name: 'Ледяная пустошь', min: 41, max: 45, seed: 8104, types: { wolf: 5, golem: 4, skeleton: 3, bat: 2 }, boss: 'colossus', bossLvl: 45, theme: 'snow', ridges: 14, woods: 4, graves: 0 },
+  { id: 'tundra', name: 'Ледяная пустошь', min: 41, max: 45, seed: 8104, types: { wolf: 5, golem: 4, skeleton: 3, bat: 2, frostwisp: 3, thornbeast: 2 }, boss: 'colossus', bossLvl: 45, theme: 'snow', ridges: 14, woods: 4, graves: 0 },
   { id: 'dragon', name: 'Драконье нагорье', min: 46, max: 50, seed: 2501, types: { golem: 4, skeleton: 4, cultist: 3, bandit: 3 }, boss: 'dragonknight', bossLvl: 50, theme: 'cursed', ridges: 12, woods: 4, graves: 0 },
-  { id: 'abyss', name: 'Бездна', min: 51, max: 55, seed: 1111, types: { skeleton: 5, ghost: 4, cultist: 3, fungus: 2, bat: 2 }, boss: 'abysslord', bossLvl: 55, theme: 'grave', ridges: 6, woods: 4, graves: 14 },
+  { id: 'abyss', name: 'Бездна', min: 51, max: 55, seed: 1111, types: { skeleton: 5, ghost: 4, cultist: 3, fungus: 2, bat: 2, blinker: 3 }, boss: 'abysslord', bossLvl: 55, theme: 'grave', ridges: 6, woods: 4, graves: 14 },
   { id: 'throne', name: 'Трон Тьмы', min: 56, max: 60, seed: 9999, types: { skeleton: 5, cultist: 4, ghost: 4, bandit: 2, golem: 2, snake: 2 }, boss: 'archdemon', bossLvl: 60, theme: 'cursed', ridges: 10, woods: 2, graves: 12 },
   { id: 'eternity', name: 'Чертог Вечности', min: 60, max: 62, seed: 7777, types: { golem: 5, cultist: 4, skeleton: 4, ghost: 3, snake: 2, fungus: 2 }, boss: 'eternalguard', bossLvl: 63, theme: 'cursed', ridges: 10, woods: 2, graves: 16 },
-  { id: 'astral', name: 'Астральный Аллод', min: 60, max: 63, seed: 424242, types: { ghost: 6, golem: 3, cultist: 4, skeleton: 2, bat: 2 }, boss: 'astralguard', bossLvl: 64, theme: 'dungeon', ridges: 8, woods: 2, graves: 8 },
+  { id: 'astral', name: 'Астральный Аллод', min: 60, max: 63, seed: 424242, types: { ghost: 6, golem: 3, cultist: 4, skeleton: 2, bat: 2, blinker: 3, frostwisp: 2 }, boss: 'astralguard', bossLvl: 64, theme: 'dungeon', ridges: 8, woods: 2, graves: 8 },
 ].map((l, i) => ({ ...l, i }));
 const LOC = Object.fromEntries(LOCS.map((l) => [l.id, l]));
 const THEME_TINT = { dungeon: 'rgba(28,18,44,.64)', forest: 'rgba(2,26,18,.58)', dry: 'rgba(170,120,40,.34)', grave: 'rgba(44,44,58,.58)', snow: 'rgba(236,242,255,.66)', cursed: 'rgba(96,8,48,.52)' };
 
 function buildValley() {
-  const r = mulberry32(20211107);
+  const r = mulberry32(wseed(20211107));
   const m = Array.from({ length: N }, () => Array(N).fill(G));
   for (let k = 0; k < 9; k++) {
     let x = 2 + Math.floor(r() * 26), y = 2 + Math.floor(r() * 26);
@@ -1141,7 +1302,7 @@ function buildValley() {
   return { m, ey: null, xy: 18 };
 }
 function buildWild(L) {
-  const r = mulberry32(L.seed);
+  const r = mulberry32(wseed(L.seed));
   const m = Array.from({ length: N }, () => Array(N).fill(G));
   for (let k = 0; k < L.ridges; k++) {
     let x = 2 + Math.floor(r() * 26), y = 2 + Math.floor(r() * 26);
@@ -1179,9 +1340,11 @@ function computeReach(m, start) {
   return seen;
 }
 const WORLD = {};
+const WORLD_KEYS = [];   // insertion order for a bounded world cache
+function cacheWorld(key, w) { WORLD[key] = w; WORLD_KEYS.push(key); if (WORLD_KEYS.length > 16) delete WORLD[WORLD_KEYS.shift()]; return w; }
 let W = null, MAP = null, REACH = null;
 function genNodes(m, L, safe, reach) {
-  const r = mulberry32(L.seed + 991), nodes = [];
+  const r = mulberry32(wseed(L.seed + 991)), nodes = [];
   const close = (x, y) => nodes.some((n) => Math.abs(n.x - x) + Math.abs(n.y - y) < 3);
   const nb = (x, y, t) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (m[y + dy] && m[y + dy][x + dx] === t) return true; return false; };
   for (let t = 0; t < 800 && nodes.length < 16; t++) {
@@ -1200,7 +1363,7 @@ function instanceWorld(id) {
   let spawn;
   if (arena) { for (let y = 9; y <= 21; y++) for (let x = 7; x <= 22; x++) m[y][x] = G; spawn = { x: 9, y: 15 }; }
   else {
-    const r = mulberry32(land.seed * 7 + 13); let x = 3, y = 15;
+    const r = mulberry32(wseed(land.seed * 7 + 13)); let x = 3, y = 15;
     for (let i = 0; i < 900; i++) {
       for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) m[clamp(y + dy, 1, N - 2)][clamp(x + dx, 1, N - 2)] = G;
       const d = r(); if (d < 0.4) x++; else if (d < 0.55) x--; else if (d < 0.78) y++; else y--;
@@ -1216,8 +1379,9 @@ function instanceWorld(id) {
            leave: { x: spawn.x - 1, y: spawn.y }, reach: computeReach(m, spawn), nodes: [], home: { x: 0, y: 0 } };
 }
 function world(id) {
-  if (WORLD[id]) return WORLD[id];
-  if (id === 'arena' || id.startsWith('dng-')) return (WORLD[id] = instanceWorld(id));
+  const key = currentSeed() + ':' + id;
+  if (WORLD[key]) return WORLD[key];
+  if (id === 'arena' || id.startsWith('dng-')) return cacheWorld(key, instanceWorld(id));
   const L = LOC[id], valley = id === 'valley';
   const b = valley ? buildValley() : buildWild(L);
   const spawn = valley ? { ...START } : { x: 2, y: b.ey };
@@ -1233,7 +1397,7 @@ function world(id) {
     leave: null,
     nodes: genNodes(b.m, L, safe, reach),
   };
-  return (WORLD[id] = w);
+  return cacheWorld(key, w);
 }
 function setWorld(id) {
   W = world(id); MAP = W.m; REACH = W.reach;
@@ -1266,7 +1430,7 @@ function gateAt(x, y) {
   if (W.entry && x === W.entry.x && y === W.entry.y) return LOCS[W.L.i - 1];
   return null;
 }
-setWorld('valley');
+// World is built lazily: the first setWorld() happens when a hero is created or loaded.
 
 // ---------- state ----------
 let S = null, sprites = {}, iconSrc = {}, targeting = null, hoverCell = null, panel = null, walk = null, walkTimer = 0, infoSkill = null, resetArmed = false;
@@ -1296,16 +1460,17 @@ function mk(key) { return { uid: S.uid++, key }; }
 function newGame(clsId, name, hardcore) {
   const c = CLASSES[clsId];
   S = {
-    v: 3, k10: 1, id: 'h' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: (name || '').trim().slice(0, 16) || CLASSES[clsId].name, cls: clsId, turn: 0, uid: 1, deaths: 0, hardcore: !!hardcore, reinc: 0, skin: 'classic',
+    v: 3, k10: 1, id: 'h' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), name: (name || '').trim().slice(0, 16) || CLASSES[clsId].name, cls: clsId, turn: 0, uid: 1, deaths: 0, hardcore: !!hardcore, reinc: 0, skin: 'classic', seed: randomSeed(), diff: 'normal', title: null,
     hero: { x: START.x, y: START.y, dir: 'back', lvl: 1, xp: 0, base: { ...c.base },
             hp: 1, res: 0, equip: {}, bags: Array.from({ length: BAGS }, () => []), shield: 0, shieldT: 0, buffs: [], dot: null,
             cds: Array(c.skills.length).fill(0), kills: 0, talents: {}, runes: {} },
-    quest: { i: 0, state: 'none', kills: 0, bounties: 0 },
-    boars: [], explored: Array(N * N).fill(0), best: null, mats: {}, seen: {}, money: 50, loc: 'valley', locs: {}, unlocked: { valley: 1 }, shop: null, stats: {}, ach: {}, prof: { herb: 1, mine: 1 }, gath: {}, dcd: {}, inst: null, pet: null,
+    quest: { i: 0, state: 'none', kills: 0, bounties: 0 }, side: { i: 0, state: 'none', have: 0 },
+    boars: [], explored: Array(N * N).fill(0), best: null, mats: {}, seen: {}, money: 50 + eternitySum('start'), loc: 'valley', locs: {}, unlocked: { valley: 1 }, shop: null, stats: {}, ach: {}, prof: { herb: 1, mine: 1 }, gath: {}, dcd: {}, inst: null, pet: null, metaPet: null,
     log: { a: Array(10).fill(null), c: 0 },
   };
   S.hero.equip.ARMS = mk(c.weapon);
   addItem(mk('potion')); addItem(mk('potion'));
+  RUN_SEED = S.seed;
   setWorld('valley');
   populate();
   S.hero.hp = maxHp(); S.hero.res = c.res === 'rage' ? 0 : resMax();
@@ -1330,10 +1495,10 @@ function debugMax() {
     const it = genItem(MAX_LVL, 'MYTHICAL', slot, slot === 'ARMS' ? CLASS_WEAPON[S.cls] : null, 5);
     if (set && set.pieces[slot]) { it.d.set = set.id; it.d.name = `${set.pieces[slot]} ${set.of}`; }
     h.equip[slot] = it;
-    h.runes[it.uid] = { type: 'power', tier: 5, bonus: runeBonus('power', 5) };
+    h.runes[it.uid] = [{ type: 'power', tier: 5, bonus: runeBonus('power', 5) }];
   }
   const art = genArtifact(MAX_LVL); art.d.slot = artSlot; h.equip[artSlot] = art;
-  h.runes[art.uid] = { type: 'power', tier: 5, bonus: runeBonus('power', 5) };
+  h.runes[art.uid] = [{ type: 'power', tier: 5, bonus: runeBonus('power', 5) }];
   S.money = 1000000;
   for (const k of Object.keys(MATS)) S.mats[k] = 99;
   for (const L of LOCS) S.unlocked[L.id] = 1;
@@ -1343,11 +1508,37 @@ function debugMax() {
   explore(); save();
 }
 // Reincarnation (Allods-style prestige): back to level 1, keep permanent bonuses.
+// Eternity tree: account-wide meta bonuses bought with "eternity points" earned on reincarnation.
+const ETERNITY = [
+  { id: 'edmg', name: 'Вечная мощь', kind: 'power', max: 20, val: 2, desc: '+2% к урону и силе навыков за ранг' },
+  { id: 'ehp', name: 'Вечная плоть', kind: 'hp', max: 20, val: 2, desc: '+2% здоровья за ранг' },
+  { id: 'exp', name: 'Жажда знаний', kind: 'xp', max: 15, val: 4, desc: '+4% опыта за ранг' },
+  { id: 'egold', name: 'Золотая жила', kind: 'gold', max: 15, val: 4, desc: '+4% монет за ранг' },
+  { id: 'edrop', name: 'Удача вечности', kind: 'drop', max: 10, val: 2, desc: '+2% шанс улучшения дропа за ранг' },
+  { id: 'espeed', name: 'Вечный шаг', kind: 'speed', max: 10, val: 3, desc: '+3% к скорости движения за ранг' },
+  { id: 'eregen', name: 'Вечный поток', kind: 'regen', max: 10, val: 1, desc: '+1 к регенерации ресурса за ранг' },
+  { id: 'estart', name: 'Наследство', kind: 'start', max: 5, val: 100, desc: '+100 стартового золота за ранг' },
+];
+const ETERNITY_KEY = 'alonar_eternity';
+function loadEternity() { try { const e = JSON.parse(localStorage.getItem(ETERNITY_KEY) || '{}'); return { points: e.points || 0, ranks: e.ranks || {} }; } catch (e) { return { points: 0, ranks: {} }; } }
+function saveEternity(e) { try { localStorage.setItem(ETERNITY_KEY, JSON.stringify(e)); } catch (e) {} }
+function eternityPoints() { return loadEternity().points; }
+function eternitySum(kind) { const e = loadEternity(); let v = 0; for (const n of ETERNITY) if (n.kind === kind) v += (e.ranks[n.id] || 0) * n.val; return v; }
+function grantEternityPoints(n) { const e = loadEternity(); e.points += n; saveEternity(e); }
+function buyEternity(id) {
+  const e = loadEternity(), n = ETERNITY.find((x) => x.id === id); if (!n) return;
+  if (e.points <= 0) { log('Нет очков вечности.'); return; }
+  if ((e.ranks[id] || 0) >= n.max) { log('Узел прокачан до максимума.'); return; }
+  e.points--; e.ranks[id] = (e.ranks[id] || 0) + 1; saveEternity(e);
+  log(`Вечность: «${n.name}» — ранг ${e.ranks[id]}/${n.max}.`);
+}
 const reincBonus = (k) => 1 + (S.reinc || 0) * k / 100;
 function reincarnate() {
   if (S.hero.lvl < MAX_LVL) { log(`Реинкарнация доступна только на ${MAX_LVL} уровне.`); return; }
   const c = CLASSES[S.cls], h = S.hero;
   S.reinc = (S.reinc || 0) + 1;
+  grantEternityPoints(8 + S.reinc);
+  if (S.reinc >= 1 && unlockMetaPet('wolf')) log('Открыт мета-питомец: Волк-компаньон.');
   h.lvl = 1; h.xp = 0; h.base = { ...c.base };
   h.talents = {}; h.equip = {}; h.runes = {};
   h.bags = Array.from({ length: BAGS }, () => []);
@@ -1357,9 +1548,33 @@ function reincarnate() {
   h.buffs = []; h.dot = null; h.shield = 0; h.shieldT = 0; h.kills = 0;
   h.hp = maxHp(); h.res = c.res === 'rage' ? 0 : resMax();
   S.quest = { i: 0, state: 'none', kills: 0, bounties: 0 };
-  setWorld('valley'); S.boars = []; populate();
-  log(`Реинкарнация ${S.reinc}! Вы вернулись к 1 уровню, но получили постоянные бонусы: +${S.reinc * 8}% к характеристикам и урону, +${S.reinc * 2} очка талантов.`);
+  S.money += eternitySum('start');
+  S.inst = null; S.loc = 'valley'; S.locs = {}; S.pet = null;
+  setWorld('valley'); S.boars = []; S.explored = Array(N * N).fill(0);
+  h.x = W.spawn.x; h.y = W.spawn.y; h.dir = 'back';
+  populate();
+  log(`Реинкарнация ${S.reinc}! Вы вернулись к 1 уровню: +${S.reinc * 8}% к характеристикам и урону, +${S.reinc * 2} очка талантов, +${8 + S.reinc} очков вечности (всего ${eternityPoints()}).`);
   explore(); save(); render();
+}
+// Apply a new run seed: rebuild the current persistent location (and all future maps) under the new seed.
+function applyRunSeed(seed) {
+  if (!S) return;
+  seed = (seed | 0) >>> 0; if (!seed) seed = randomSeed();
+  S.seed = seed; RUN_SEED = seed;
+  if (!S.inst && W.L && !W.L.inst) {
+    setWorld(S.loc);                       // rebuild the map under the new seed
+    const h = S.hero;
+    h.x = W.spawn.x; h.y = W.spawn.y; h.dir = 'back';
+    h.buffs = []; h.dot = null; h.shield = 0; h.shieldT = 0;
+    if (S.pet) { S.pet.x = W.spawn.x; S.pet.y = W.spawn.y; }
+    S.metaCd = 0;
+    S.boars = []; S.explored = Array(N * N).fill(0); S.seen = {}; S.gath = {}; S.locs = {};
+    populate();
+    log(`Сид забега: ${seed}. Локация «${W.L.name}» пересоздана.`);
+  } else {
+    log(`Сид забега: ${seed}. Он применится к новым локациям и подземельям.`);
+  }
+  save(); render();
 }
 function populate() {
   if (W.L.inst) return;
@@ -1384,7 +1599,7 @@ function interact(who, x, y) { if (who === 'node') gather(x, y); else openPanel(
 function npcLabel(who, x, y) {
   if (who === 'node') { const n = W.nodes.find((q) => q.x === x && q.y === y), info = NODE_INFO[n.kind]; return `${info.name} · ${info.skill} от ${nodeReq()}`; }
   return { npc: NPC.name, shop: S.loc === 'valley' ? MERCHANT_NAME : 'Походный торговец', dungeon: `Подземелье · ${W.L.max - 1}–${W.L.max + 1} ур.`, arena: 'Распорядитель арены',
-           inst: S.inst && S.inst.kind === 'arena' ? 'Выход с арены' : 'Выход из подземелья' }[who];
+           inst: S.inst && S.inst.kind === 'arena' ? 'Выход с арены' : S.inst && S.inst.kind === 'endless' ? 'Выход из бесконечного боя' : 'Выход из подземелья' }[who];
 }
 // ---------- gathering professions ----------
 const NODE_INFO = {
@@ -1400,6 +1615,7 @@ function gather(x, y) {
   face({ x, y });
   const qty = 1 + (skill >= req + 20 ? 1 : 0) + (Math.random() < 0.3 ? 1 : 0);
   S.mats[info.mat] = (S.mats[info.mat] || 0) + qty;
+  if (S.side.state === 'active' && curSide().type === 'gather' && curSide().mat === info.mat) S.side.have = Math.min(curSide().need, (S.side.have || 0) + qty);
   let msg = `${info.name}: +${qty} ${MATS[info.mat].name.toLowerCase()}`;
   if (W.L.i >= 2 && Math.random() < 0.08 + 0.02 * W.L.i) { S.mats[info.rare] = (S.mats[info.rare] || 0) + 1; msg += `, +1 ${MATS[info.rare].name.toLowerCase()}`; }
   if (skill < 100 && skill < req + 30) { S.prof[info.prof] = skill + 1; msg += `. ${info.skill}: ${skill + 1}`; }
@@ -1410,7 +1626,7 @@ function gather(x, y) {
   heroAct(ACT_MS); endTurn();
 }
 // ---------- dungeons and arena ----------
-const RANGED_CLS = new Set(['mage', 'priest', 'ranger', 'druid']);
+const RANGED_CLS = new Set(['mage', 'priest', 'ranger', 'druid', 'necromancer']);
 const ARENA_NAMES = ['Торвальд', 'Эльрин', 'Гримм', 'Сильвия', 'Карнак', 'Ирэна', 'Бран', 'Лисса', 'Ворн', 'Ардис', 'Мирон', 'Тэйла'];
 // ---------- dungeon difficulty tiers ----------
 // Tier 1 is the plain dungeon. Clearing tier N opens N+1 for that land (up to 10). Each tier above 1 makes enemies
@@ -1428,7 +1644,7 @@ const DMODS = {
 };
 const tierUnlocked = (landId) => Math.min(MAX_TIER, ((S.stats.dtier || {})[landId]) || 1);
 function tierSpec(landId, t) {
-  const k = t - 1, r = mulberry32((LOC[landId].seed * 31 + t * 977 + (S.stats.dungeons || 0) * 7) >>> 0);
+  const k = t - 1, r = mulberry32(wseed((LOC[landId].seed * 31 + t * 977 + (S.stats.dungeons || 0) * 7) >>> 0));
   const pool = Object.keys(DMODS), mods = [];
   const n = t >= 3 ? Math.min(3, Math.floor((t - 1) / 2)) : 0;
   while (mods.length < n) { const m = pool[Math.floor(r() * pool.length)]; if (!mods.includes(m)) mods.push(m); }
@@ -1461,20 +1677,21 @@ function spawnWave(n) {
     for (let t = 0; t < 400; t++) {
       const x = 2 + Math.floor(Math.random() * (N - 4)), y = 2 + Math.floor(Math.random() * (N - 4));
       if (!REACH[y * N + x] || MAP[y][x] !== G || cheb({ x, y }, W.spawn) < 6 || occupied(x, y)) continue;
-      const e = makeEnemy(pick(types), x, y, (guard ? land.max + 1 : land.max - 1 + rint(0, 2)) + sp.lvl);
-      if (guard) { makeElite(e); e.guardian = 1; e.max = e.hp = e.hp * 2; }
+      const e = makeEnemy(guard ? 'dungeonkeeper' : pick(types), x, y, (guard ? land.max + 1 : land.max - 1 + rint(0, 2)) + sp.lvl);
+      if (guard) { makeElite(e); e.guardian = 1; e.dungeonBoss = 1; e.max = e.hp = e.hp * 3; }
       else if ((n === I.waves || inTier('elites')) && k === 0) makeElite(e);
       if (sp.tier > 1) { e.max = e.hp = Math.round(e.hp * sp.hp); e.tdm = sp.dmg; if (inTier('armored')) e.tarm = 15; }
       e.hunt = 1; e.aggro = 60; S.boars.push(e); break;
     }
   }
-  log(guard ? 'Из глубины выходит страж подземелья!' : `Волна ${n} из ${I.waves}: врагов ${count}. Они идут к вам.`);
+  log(guard ? 'Из глубины выходит Хранитель подземелья!' : `Волна ${n} из ${I.waves}: врагов ${count}. Они идут к вам.`);
   SFX.play('wave');
 }
 function instanceTick() {
   const I = S.inst; if (!I || I.done || !W.L.inst) return;
   if (S.boars.some((b) => b.alive)) return;
   if (I.kind === 'arena') { arenaWin(); return; }
+  if (I.kind === 'endless') { endlessWin(); return; }
   if (I.wave <= I.waves) { I.wave++; spawnWave(I.wave); return; }
   dungeonDone();
 }
@@ -1493,7 +1710,9 @@ function dungeonDone() {
     if (sp.tier >= was && was < MAX_TIER) { S.stats.dtier[land.id] = sp.tier + 1; log(`Открыта ступень ${sp.tier + 1} для «${land.name}».`); }
     S.stats.bestTier = Math.max(S.stats.bestTier || 0, sp.tier);
   } else if (tierUnlocked(land.id) < 2) { S.stats.dtier = S.stats.dtier || {}; S.stats.dtier[land.id] = 2; log(`Открыта ступень 2 для «${land.name}».`); }
-  if (Math.random() < 0.5) loot.push(genRelic(lvl));
+  const firstClear = !(S.stats.dungeonLands && S.stats.dungeonLands[land.id]);
+  if (firstClear) { S.stats.dungeonLands = S.stats.dungeonLands || {}; S.stats.dungeonLands[land.id] = 1; loot.push(genRelic(lvl)); log('Первый клир: гарантированная реликвия!'); }
+  else if (Math.random() < 0.5) loot.push(genRelic(lvl));
   const st = setFor(lvl); if (st && Math.random() < 0.4) loot.push(genSetItem(st, lvl));
   const rt = clamp(Math.floor(land.max / 10), 1, 5);
   loot.push(genRune(rt));
@@ -1518,6 +1737,35 @@ function arenaWin() {
   const coins = Math.round((100 + 40 * h.lvl) * (1 + 0.25 * (S.stats.arenaStreak - 1))); S.money += coins;
   let extra = ''; if (S.stats.arenaStreak % 3 === 0) { S.mats.mark = (S.mats.mark || 0) + 1; extra = ', +1 знак вожака'; }
   log(`Победа на арене! Серия: ${S.stats.arenaStreak}. +${moneyText(coins)}${extra}. Выход — портал у входа.`); SFX.play('win');
+}
+// ---------- endless ladder: endless champion waves that keep scaling, with a persistent best ----------
+function enterEndless() {
+  const h = S.hero; S.stats.endlessBest = S.stats.endlessBest || 0;
+  S.inst = { kind: 'endless', ret: { loc: S.loc, x: h.x, y: h.y }, wave: 0, done: false };
+  panel = null; $('panel').hidden = true;
+  travel('arena', 'spawn');
+  endlessWave();
+}
+function endlessWave() {
+  const I = S.inst, h = S.hero;
+  const cl = pick(Object.keys(CLASSES));
+  const lvl = clamp(h.lvl + I.wave + Math.floor(I.wave / 2), 1, MAX_LVL);
+  const hpM = 1 + 0.2 * I.wave, dmgM = 1 + 0.15 * I.wave;
+  const b = makeEnemy('champion', 20, 15, lvl); b.cls = cl; b.name = pick(ARENA_NAMES);
+  b.max = b.hp = Math.round(b.hp * hpM); b.tdm = dmgM;
+  S.boars = [b];
+  log(`Бесконечный бой ${I.wave + 1}: ${b.name}, ${CLASSES[cl].name.toLowerCase()}, ${lvl} ур. (×${dmgM.toFixed(2)} урона, ×${hpM.toFixed(2)} здоровья).`);
+  SFX.play('wave'); save(); render();
+}
+function endlessWin() {
+  const I = S.inst, h = S.hero; I.wave++;
+  S.stats.endlessBest = Math.max(S.stats.endlessBest || 0, I.wave);
+  S.stats.endlessWins = (S.stats.endlessWins || 0) + 1;
+  const coins = Math.round((80 + 30 * h.lvl) * (1 + 0.2 * I.wave)); S.money += coins;
+  const extra = I.wave % 3 === 0 ? ', +1 знак вожака' : '';
+  if (I.wave % 3 === 0) S.mats.mark = (S.mats.mark || 0) + 1;
+  log(`Волна ${I.wave} пройдена! +${moneyText(coins)}${extra}. Рекорд: ${S.stats.endlessBest}.`);
+  endlessWave();
 }
 function leaveInstance() {
   const I = S.inst; if (!I) return; const r = I.ret, id = S.loc;
@@ -1575,7 +1823,7 @@ function migrate(s) {
     s.loc = 'valley'; s.locs = {}; s.unlocked = { valley: 1 }; s.boars = []; s.shop = null;
     s.money = s.money || 0; s.hero.x = START.x; s.hero.y = START.y;
   }
-  if (s.v === 3) { s.stats = s.stats || {}; s.ach = s.ach || {}; s.prof = s.prof || { herb: 1, mine: 1 }; s.gath = s.gath || {}; s.dcd = s.dcd || {}; s.hero.runes = s.hero.runes || {}; s.reinc = s.reinc || 0; s.skin = s.skin || 'classic'; const n = CLASSES[s.cls] ? CLASSES[s.cls].skills.length : 0; s.hero.cds = s.hero.cds || []; while (s.hero.cds.length < n) s.hero.cds.push(0); }
+  if (s.v === 3) { s.stats = s.stats || {}; s.ach = s.ach || {}; s.prof = s.prof || { herb: 1, mine: 1 }; s.gath = s.gath || {}; s.dcd = s.dcd || {}; s.hero.runes = s.hero.runes || {}; s.reinc = s.reinc || 0; s.skin = s.skin || 'classic'; if (s.seed == null) s.seed = randomSeed(); if (s.diff == null) s.diff = 'normal'; s.side = s.side || { i: 0, state: 'none', have: 0 }; s.title = s.title || null; s.metaPet = s.metaPet || null; if (s.reinc >= 1) unlockMetaPet('wolf'); if (s.ach.hunter) unlockMetaPet('raven'); if (s.ach.bossall) unlockMetaPet('dragonet'); const n = CLASSES[s.cls] ? CLASSES[s.cls].skills.length : 0; s.hero.cds = s.hero.cds || []; while (s.hero.cds.length < n) s.hero.cds.push(0); }
   if (s.v === 3 && !s.k10) {
     s.k10 = 1; const h = s.hero, up = (o, k) => { if (o && typeof o[k] === 'number') o[k] = Math.round(o[k] * NUMK); };
     up(h, 'hp'); up(h, 'shield'); up(h.dot, 'dmg'); (h.buffs || []).forEach((bf) => { if (bf.kind === 'regen') up(bf, 'value'); });
@@ -1587,12 +1835,26 @@ function migrate(s) {
 }
 
 // ---------- game log (ring buffer, port of Log.java) ----------
+const FULL_LOG = [];
+function logCat(t) {
+  if (/погиб|повержен|смерт|убит/i.test(t)) return 'death';
+  if (/−\d+ HP|крит|урона/i.test(t)) return 'dmg';
+  if (/опыта|получено|найдено|добыча|купл|прода|награда|золот|сундук/i.test(t)) return 'gain';
+  if (/таяние|раскол|пар|взрыв яда|свет против|открытая рана/i.test(t)) return 'react';
+  if (/комбо|замах|фаза|ярость|призыв|оглуш|замор|отрав|паутин|телепорт/i.test(t)) return 'skill';
+  return 'info';
+}
+const logColor = (c) => ({ death: '#ff6a5a', dmg: '#ff9a6a', gain: '#86c86e', react: '#8fd3ff', skill: '#f0e68c', info: 'var(--muted)' }[c] || 'var(--text)');
 function log(t) {
   const li = (S.log.c + 9) % 10, last = S.log.c ? S.log.a[li] : null;
   const m = last && last.match(/^(.*) ×(\d+)$/);
-  if (last === t) { S.log.a[li] = `${t} ×2`; return; }
-  if (m && m[1] === t) { S.log.a[li] = `${t} ×${Number(m[2]) + 1}`; return; }
-  S.log.a[S.log.c % 10] = t; S.log.c++;
+  let line;
+  if (last === t) line = `${t} ×2`, S.log.a[li] = line;
+  else if (m && m[1] === t) line = `${t} ×${Number(m[2]) + 1}`, S.log.a[li] = line;
+  else { S.log.a[S.log.c % 10] = t; S.log.c++; line = t; }
+  const tail = FULL_LOG[FULL_LOG.length - 1];
+  if (tail && (tail.t === t || tail.t.startsWith(t + ' ×'))) tail.t = line;
+  else { FULL_LOG.push({ t: line, c: logCat(line) }); if (FULL_LOG.length > 500) FULL_LOG.shift(); }
 }
 function logLines() { const out = []; for (let i = 0; i < 10; i++) { const v = S.log.a[(S.log.c + i) % 10]; if (v != null) out.push(v); } return out; }
 
@@ -1627,10 +1889,11 @@ function setCounts() { const c = {}; for (const it of Object.values(S.hero.equip
 function setSum(kind) { return memo('s' + kind, () => setSumRaw(kind)); }
 function setSumRaw(kind) {
   let v = 0;
-  for (const it of Object.values(S.hero.equip)) { const d = idef(it); const cu = d.curse && CURSES[d.curse - 1]; if (cu && cu.b[kind]) v += cu.b[kind]; const r = d.relic; if (r && r[kind]) v += r[kind]; const p = d.passive; if (p && p[kind]) v += p[kind]; const rn = S.hero.runes && S.hero.runes[it.uid]; if (rn && rn.bonus && rn.bonus[kind]) v += rn.bonus[kind]; }
+  for (const it of Object.values(S.hero.equip)) { const d = idef(it); const cu = d.curse && CURSES[d.curse - 1]; if (cu && cu.b[kind]) v += cu.b[kind]; const r = d.relic; if (r && r[kind]) v += r[kind]; const p = d.passive; if (p && p[kind]) v += p[kind]; const rnArr = itemRunes(it); for (const rn of rnArr) if (rn && rn.bonus && rn.bonus[kind]) v += rn.bonus[kind]; v += runewordBonus(rnArr, kind); const ae = d.artEffect && ARTIFACT_EFFECTS_BY_ID[d.artEffect]; if (ae && ae.fx && ae.fx[kind]) v += ae.fx[kind]; }
   for (const [id, n] of Object.entries(setCounts())) { const st = SET_BY_ID[id]; if (st) for (const [need, bon] of st.bonus) if (n >= need && bon[kind]) v += bon[kind]; }
   return v;
 }
+function hasArtAura(id) { return Object.values(S.hero.equip).some((it) => idef(it).artEffect === id); }
 const attrBase = (k) => attr(k);
 // While a hero rating is computed (gear comparison), stats are memoized: the same attribute is asked for dozens of times.
 let statMemo = null;
@@ -1639,7 +1902,8 @@ function attr(k) { return memo('a' + k, () => attrRaw(k)); }
 function attrRaw(k) { let v = S.hero.base[k] + talentStat(k); for (const it of Object.values(S.hero.equip)) { const f = idef(it).fx; if (f && f[k]) v += f[k]; } const pct = setSum('stat:' + k); v = pct ? Math.round(v * (1 + pct / 100)) : v; return Math.round(v * reincBonus(8)); }
 function bonus(k) { return attr(k) - S.hero.base[k]; }
 const buffVal = (kind) => S.hero.buffs.filter((b) => b.kind === kind).reduce((s, b) => s + b.value, 0);
-const maxHp = () => Math.round(attr('END') * 10 * NUMK * (1 + (talentGlobal('hp') + setSum('hp')) / 100));
+const heroMoveMs = () => Math.round((buffVal('speed') > 0 ? MOVE_MS * 0.55 : MOVE_MS) * (1 - eternitySum('speed') / 100));
+const maxHp = () => Math.round(attr('END') * 10 * NUMK * (1 + (talentGlobal('hp') + setSum('hp') + eternitySum('hp')) / 100));
 const resMax = () => cls().res === 'mana' ? attr('INT') * 16 : 100;
 const xpNext = (l) => 50 * l + 4 * l * l;
 const lvlMult = () => 1 + 0.12 * (S.hero.lvl - 1);
@@ -1652,7 +1916,7 @@ const weaponRange = () => weaponDef().range || 1;
 const agiRating = (k) => k * attr('AGI') / (attr('AGI') + 20 + 3 * S.hero.lvl);
 const critChance = () => Math.min(75, 3 + agiRating(25) + buffVal('crit') + talentGlobal('crit') + setSum('crit'));
 const dodgeChance = () => Math.max(0, Math.min(60, 2 + agiRating(20) + buffVal('dodge') + talentGlobal('dodge') + setSum('dodge')));
-const resRegen = () => cls().res === 'mana' ? 1 + Math.floor(attr('SPI') / 5) + Math.floor(S.hero.lvl / 2) + talentGlobal('regen') + setSum('regen') : cls().res === 'energy' ? 12 + talentGlobal('regen') + setSum('regen') : 0;
+const resRegen = () => cls().res === 'mana' ? 1 + Math.floor(attr('SPI') / 5) + Math.floor(S.hero.lvl / 2) + talentGlobal('regen') + setSum('regen') + eternitySum('regen') : cls().res === 'energy' ? 12 + talentGlobal('regen') + setSum('regen') + eternitySum('regen') : 0;
 function clampVit() { S.hero.hp = Math.min(S.hero.hp, maxHp()); S.hero.res = Math.min(S.hero.res, resMax()); }
 function gainRes(n) { S.hero.res = clamp(S.hero.res + n, 0, resMax()); }
 
@@ -1670,6 +1934,34 @@ const RUNES = {
 const runeBonus = (type, tier) => { const b = RUNES[type].bonus, k = Object.keys(b)[0]; return { [k]: Math.round(b[k] * tier) }; };
 const runeName = (r) => `${RUNES[r.type].name} ${RUNE_TIERS[r.tier - 1] || r.tier}`;
 const runeText = (r) => Object.entries(r.bonus).map(([k, v]) => BONUS_TEXT(k, v)).join(', ');
+// Multi-socket runes and runewords. A gear item now carries an ARRAY of runes (up to 3) in S.hero.runes[uid].
+function itemRunes(it) {
+  const r = S.hero.runes && S.hero.runes[it.uid];
+  if (!r) return [];
+  if (Array.isArray(r)) return r;
+  const arr = [r]; S.hero.runes[it.uid] = arr; return arr;   // migrate a legacy single rune into an array
+}
+const RUNEWORDS = {
+  'fire:frost': { name: 'Жар и Мороз', fx: { 'power:fire': 10, 'power:frost': 10 }, text: '+10% к силе огня и льда' },
+  'earth:power': { name: 'Бастион', fx: { hp: 10, armor: 8 }, text: '+10% здоровья, +8% брони' },
+  'light:shadow': { name: 'Равновесие', fx: { 'power:all': 10, regen: 3 }, text: '+10% ко всем навыкам, +3 реген' },
+  'frost:storm': { name: 'Ледяная буря', fx: { 'power:frost': 12, dodge: 6 }, text: '+12% ко льду, +6% уклонения' },
+  'fire:fire:fire': { name: 'Триединство огня', fx: { 'power:fire': 30, crit: 6 }, text: '+30% к огню, +6% крита' },
+  'frost:frost:frost': { name: 'Триединство льда', fx: { 'power:frost': 30, armor: 6 }, text: '+30% ко льду, +6% брони' },
+  'light:shadow:storm': { name: 'Буря Света и Тьмы', fx: { 'power:all': 15, crit: 5, lifesteal: 4 }, text: '+15% ко всем навыкам, +5% крита, +4% вампиризма' },
+};
+function runewordOf(runes) {
+  if (runes.length < 2) return null;
+  const key = runes.map((r) => r.type).slice().sort().join(':');
+  const rw = RUNEWORDS[key];
+  if (!rw) return null;
+  const minTier = Math.min(...runes.map((r) => r.tier || 1));
+  return { ...rw, mult: minTier };
+}
+function runewordBonus(runes, kind) {
+  const rw = runewordOf(runes); if (!rw || !rw.fx[kind]) return 0;
+  return Math.round(rw.fx[kind] * rw.mult);
+}
 function genRune(tier) {
   const type = pick(Object.keys(RUNES));
   tier = clamp(Math.round(tier), 1, 5);
@@ -1691,7 +1983,7 @@ function genItem(ilvl, q, slot, kindForce, stars) {
   ilvl = clamp(Math.round(ilvl), 1, MAX_LVL);
   q = q || weighted(DROP_ODDS);
   stars = clamp(stars || weighted(STAR_ODDS), 1, 5);
-  slot = slot || pick(['ARMS', 'ARMS', 'HEAD', 'NECK', 'BACK', 'BODY', 'BELT', 'RING1', 'SHOES']);
+  slot = slot || pick(['ARMS', 'ARMS', 'HEAD', 'NECK', 'BACK', 'BODY', 'BELT', 'RING1', 'RING2', 'SHOES']);
   const Q = QUALITY[q], tier = Math.min(3, Math.floor(ilvl / 15));
   const d = { slot, q, req: ilvl, ilvl, fx: {}, stars };
   const m = Q.mult * starMult(stars) / GEAR_NORM;
@@ -1737,10 +2029,56 @@ function genRelic(ilvl) {
 }
 // Red-quality artefact: strong stats, only one wearable, counts as a piece of any set.
 const ARTIFACT_NAMES = ['Око Древних', 'Сердце Бездны', 'Венец Творца', 'Рука Судьбы', 'Клык Хаоса', 'Печать Вечности', 'Клинок Рассвета', 'Щит Миров'];
+// Artefact auras: permanent bonuses while the artefact is worn. fx entries feed the same setSum pipeline as gear.
+const ARTIFACT_EFFECTS = [
+  { id: 'ae_dmg', name: 'Аура мощи', fx: { 'power:all': 15 }, text: '+15% к силе всех навыков' },
+  { id: 'ae_crit', name: 'Аура точности', fx: { crit: 10 }, text: '+10% к шансу крита' },
+  { id: 'ae_regen', name: 'Аура потока', fx: { regen: 4 }, text: '+4 к восстановлению ресурса за ход' },
+  { id: 'ae_thorns', name: 'Аура шипов', fx: { thorns: 15 }, text: 'возвращает 15% полученного урона' },
+  { id: 'ae_dodge', name: 'Аура лёгкости', fx: { dodge: 8 }, text: '+8% к уклонению' },
+  { id: 'ae_hp', name: 'Аура жизни', fx: { hp: 15 }, text: '+15% здоровья' },
+  { id: 'ae_lifesteal', name: 'Аура вампиризма', fx: { lifesteal: 5 }, text: '5% урона лечит вас' },
+  { id: 'ae_slow', name: 'Аура хлада', slow: 1, text: 'замедляет врагов рядом' },
+];
+const ARTIFACT_EFFECTS_BY_ID = Object.fromEntries(ARTIFACT_EFFECTS.map((a) => [a.id, a]));
 function genArtifact(ilvl) {
-  const slot = pick(['NECK', 'RING1', 'BACK', 'BELT', 'HEAD', 'SHOES']);
+  const slot = pick(['NECK', 'RING1', 'RING2', 'BACK', 'BELT', 'HEAD', 'SHOES']);
   const it = genItem(ilvl, 'ARTIFACT', slot, null, Math.max(3, weighted(STAR_ODDS)));
-  it.d.wildcard = 1; it.d.name = pick(ARTIFACT_NAMES);
+  it.d.wildcard = 1; it.d.name = pick(ARTIFACT_NAMES); it.d.artEffect = pick(ARTIFACT_EFFECTS).id;
+  return it;
+}
+// ---------- named uniques: fixed flavour items with a proc that fires on the hero's hits ----------
+// proc keys: burn, freeze(turns), stun(turns), poison[base,turns], bleed[base,turns], extraDmg(mult), lifesteal(share), chance.
+const NAMED_UNIQUES = [
+  { id: 'u_firebrand', name: 'Печать Пламени', cls: 'mage', slot: 'RING1', q: 'UNIQUE', proc: { burn: 1, chance: 0.25, text: '25% шанс поджечь цель' } },
+  { id: 'u_frostbite', name: 'Кольцо Мороза', cls: 'mage', slot: 'RING2', q: 'UNIQUE', proc: { freeze: 1, chance: 0.2, text: '20% шанс заморозить цель на ход' } },
+  { id: 'u_stormfury', name: 'Клинок Грозы', cls: 'warrior', slot: 'ARMS', q: 'LEGENDARY', proc: { extraDmg: 1.5, chance: 0.3, text: '30% шанс: молния +50% урона' } },
+  { id: 'u_bloodletter', name: 'Топор Кровопускателя', cls: 'warrior', slot: 'ARMS', q: 'UNIQUE', kind: 'axe', proc: { bleed: [2, 4], chance: 0.3, text: '30% шанс вызвать кровотечение' } },
+  { id: 'u_venomfang', name: 'Жало Гадюки', cls: 'robber', slot: 'ARMS', q: 'UNIQUE', proc: { poison: [3, 3], chance: 0.3, text: '30% шанс отравить цель' } },
+  { id: 'u_stunner', name: 'Молот Громовержца', cls: 'paladin', slot: 'ARMS', q: 'LEGENDARY', proc: { stun: 1, chance: 0.25, text: '25% шанс оглушить цель' } },
+  { id: 'u_lifesteal', name: 'Перстень Упыря', cls: 'paladin', slot: 'RING1', q: 'UNIQUE', proc: { lifesteal: 0.25, chance: 1, text: 'удары лечат вас на 25% урона' } },
+  { id: 'u_holylight', name: 'Око Света', cls: 'priest', slot: 'NECK', q: 'UNIQUE', proc: { extraDmg: 1.4, chance: 0.25, text: '25% шанс: свет +40% урона' } },
+  { id: 'u_skybow', name: 'Лук Небес', cls: 'ranger', slot: 'ARMS', q: 'LEGENDARY', proc: { extraDmg: 1.5, chance: 0.25, text: '25% шанс: молния +50% урона' } },
+  { id: 'u_spiritring', name: 'Перстень Духов', cls: 'summoner', slot: 'RING1', q: 'UNIQUE', proc: { poison: [3, 3], chance: 0.25, text: '25% шанс отравить цель' } },
+  { id: 'u_grovestaff', name: 'Посох Живой Рощи', cls: 'druid', slot: 'ARMS', q: 'UNIQUE', proc: { bleed: [2, 3], chance: 0.25, text: '25% шанс опутать корнями (кровотечение)' } },
+];
+function genNamedUnique(ilvl) {
+  const pool = NAMED_UNIQUES.filter((u) => u.cls === S.cls);
+  if (!pool.length) return null;
+  const u = pick(pool);
+  const it = genItem(ilvl, u.q, u.slot, u.slot === 'ARMS' ? (u.kind || CLASS_WEAPON[S.cls]) : null, Math.max(2, weighted(STAR_ODDS)));
+  it.d.name = u.name; it.d.named = 1; it.d.proc = { ...u.proc };
+  return it;
+}
+// Generic loot roll: small chance to drop a named unique instead of a fully procedural item.
+function genLootItem(ilvl, q, stars) {
+  if (Math.random() < 0.04) { const u = genNamedUnique(ilvl); if (u) return u; }
+  const it = genItem(ilvl, q || weighted(DROP_ODDS), null, null, stars || weighted(STAR_ODDS));
+  const upChance = (buffVal('luck') > 0 ? 0.15 : 0) + Math.max(0, difficulty().drop - 1) * 0.2 + eternitySum('drop') / 100;
+  if (upChance > 0 && it.d.q !== 'MYTHICAL' && it.d.q !== 'ARTIFACT' && Math.random() < upChance) {
+    const qi = QUAL_ORDER.indexOf(it.d.q), nq = QUAL_ORDER[qi + 1];
+    if (nq) it.d = genItem(it.d.ilvl || it.d.req || 1, nq, it.d.slot, it.d.kind || null, it.d.stars).d;
+  }
   return it;
 }
 const CONSUMABLES = {
@@ -1749,6 +2087,10 @@ const CONSUMABLES = {
   iron: { name: 'Эликсир камня', use: { buff: { kind: 'armor', value: 15, turns: 30 }, text: '+15% брони на 30 ходов' } },
   antidote: { name: 'Противоядие', use: { cure: 1, text: 'снимает яд' } },
   keen: { name: 'Настой зоркости', use: { buff: { kind: 'crit', value: 20, turns: 30 }, text: '+20% к криту на 30 ходов' } },
+  speed: { name: 'Зелье скорости', use: { buff: { kind: 'speed', value: 1, turns: 20 }, text: 'ускоряет передвижение на 20 ходов' } },
+  invis: { name: 'Зелье невидимости', use: { buff: { kind: 'invis', value: 1, turns: 20 }, text: 'враги теряют вас из виду на 20 ходов' } },
+  tele: { name: 'Свиток телепортации', use: { teleport: 1, text: 'мигнуть на случайную проходимую клетку рядом' } },
+  luck: { name: 'Зелье удачи', use: { buff: { kind: 'luck', value: 1, turns: 30 }, text: '+шанс на лучший дроп на 30 ходов' } },
 };
 function genConsumable(k) { const c = CONSUMABLES[k]; return { uid: S.uid++, key: 'gen', d: { name: c.name, q: 'EXPENSIVE', use: c.use } }; }
 function genPotion(ilvl) {
@@ -1816,6 +2158,12 @@ const ASPECTS = {
     { id: 's_go', skill: 'summon_golem', name: 'Каменный', petDur: 15, petPow: 15, text: 'Голем живёт на 15 ходов дольше и бьёт на 15% сильнее' },
     { id: 's_st', skill: 'strike', name: 'Связанный', splash: 0.4, heal: 0.15, text: 'Удар посохом задевает соседей (40%) и лечит на 15%' },
   ],
+  necromancer: [
+    { id: 'n_dec', skill: 'decay', name: 'Пожирающий', mult: 1.5, text: 'Разложение на 50% сильнее' },
+    { id: 'n_bsp', skill: 'bonespear', name: 'Пронзающий', stun: 1, text: 'Костяное копьё оглушает на ход' },
+    { id: 'n_sip', skill: 'siphon', name: 'Кровожадный', heal: 0.2, text: 'Кража жизни лечит ещё на 20% урона' },
+    { id: 'n_grv', skill: 'grave', name: 'Морозный', stun: 1, text: 'Могильный хлад оглушает на ход дольше' },
+  ],
 };
 const ASPECT_BY_ID = {}; for (const [c, list] of Object.entries(ASPECTS)) for (const a of list) ASPECT_BY_ID[a.id] = { ...a, cls: c };
 function skillAspects(sk) {
@@ -1873,6 +2221,22 @@ function reforge(ref, k) {
   d.fx[nk] = d.fx[k]; delete d.fx[k]; clampVit(); reforgeRef = null;
   log(`Перековка «${d.name}»: ${ATTR[k].toLowerCase()} → ${ATTR[nk].toLowerCase()} +${d.fx[nk]}.`); SFX.play('craft');
 }
+// (4b) Re-roll an item's aspect (legendary+) or passive (unique+) for gold.
+function reforgeAspect(ref) {
+  const it = findAny(ref), d = it && it.d; if (!d) return;
+  if (QUAL_ORDER.indexOf(d.q) < QUAL_ORDER.indexOf('LEGENDARY')) { log('Аспект доступен только легендарным и лучше вещам.'); return; }
+  if (!pay(reforgePrice(d))) return;
+  if (!ASPECTS[S.cls] || !ASPECTS[S.cls].length) { log('Для вашего класса нет аспектов.'); return; }
+  d.aspect = pick(ASPECTS[S.cls]).id; clampVit();
+  log(`Перековка аспекта «${d.name}»: ${ASPECT_BY_ID[d.aspect].name}.`); SFX.play('craft');
+}
+function reforgePassive(ref) {
+  const it = findAny(ref), d = it && it.d; if (!d) return;
+  if (QUAL_ORDER.indexOf(d.q) < QUAL_ORDER.indexOf('UNIQUE')) { log('Пассив доступен только уникальным и лучше вещам.'); return; }
+  if (!pay(reforgePrice(d))) return;
+  const pk = pick(Object.keys(PASSIVES)); d.passive = { [pk]: rint(PASSIVES[pk].min, PASSIVES[pk].max) }; clampVit();
+  log(`Перековка пассива «${d.name}»: ${PASSIVES[pk].name}.`); SFX.play('craft');
+}
 // (5) The hero's tunic takes the colour of the worn body armour's rarity; any colour seen can be kept (transmog).
 const QLOOK = {
   EXPENSIVE: ['#8fe08a', '#5cba5a', '#3a8a3c', '#1e5a22'], RARE: ['#8fb4ff', '#5a82e6', '#3656ad', '#1d2f6b'], UNIQUE: ['#d0a8ff', '#a878e8', '#7a4cc0', '#4a2a80'],
@@ -1912,6 +2276,14 @@ function identify(uid) {
   else log(`Опознано: ${d.name} (${QUALITY[d.q].name}).`);
   SFX.play('coin');
 }
+// (7b) Remove a curse from a chosen item for gold. Cursed gear is a trade-off, so cleansing is a deliberate service.
+const cleansePrice = (d) => 60 + 25 * (d.ilvl || d.req || 1);
+function cleanse(ref) {
+  const it = findAny(ref); if (!it || !it.d || !it.d.curse) return;
+  if (!pay(cleansePrice(it.d))) return;
+  delete it.d.curse; clampVit();
+  log(`Проклятие снято с «${it.d.name}».`); SFX.play('coin');
+}
 // (8) Merge: three items of one rarity become one item of the next rarity.
 const MERGE_Q = ['NORMAL', 'EXPENSIVE', 'RARE', 'UNIQUE', 'LEGENDARY'];
 const mergeable = (it) => { const d = it.d; return !!(d && d.slot && !d.unid && !d.set && !d.relic && !d.wildcard && !d.rune && !d.curse); };
@@ -1920,7 +2292,7 @@ function mergeItems(q) {
   if (pool.length < 3 || !MERGE_Q.includes(q)) return;
   const nq = QUAL_ORDER[QUAL_ORDER.indexOf(q) + 1], lvl = Math.max(...pool.map((it) => it.d.ilvl || it.d.req || 1));
   const slot = pool[0].d.slot, kind = pool[0].d.kind || null, stars = Math.max(...pool.map((it) => it.d.stars || 1));
-  pool.forEach((it) => { returnRune(it.uid); removeItem(it.uid); });
+  pool.forEach((it) => { removeItem(it.uid); returnRune(it.uid); });
   const ni = genItem(lvl, nq, slot, kind, stars); addItem(ni);
   S.stats.merged = (S.stats.merged || 0) + 1;
   log(`Слияние: 3 × ${QUALITY[q].name} → ${ni.d.name} (${QUALITY[nq].name}, ${ni.d.stars}★).`); SFX.play('craft');
@@ -1941,7 +2313,7 @@ function kitUse(i) {
 const LOOT_FILTERS = [[0, 'выкл'], [2, 'хлам и обычные'], [3, 'до дорогих'], [4, 'до редких']];
 function salvageYield(d) {
   const n = Math.max(1, Math.round((QUAL_ORDER.indexOf(d.q) + 1) * (d.stars || 1) / 2));
-  const mat = { ARMS: 'ore', BODY: 'ore', HEAD: 'ore', SHOES: 'hide', BELT: 'hide', BACK: 'hide', NECK: 'coins', RING1: 'coins' }[d.slot];
+  const mat = { ARMS: 'ore', BODY: 'ore', HEAD: 'ore', SHOES: 'hide', BELT: 'hide', BACK: 'hide', NECK: 'coins', RING1: 'coins', RING2: 'coins' }[d.slot];
   return [mat, n];
 }
 // Every gear drop goes through here: auto-salvage by filter, otherwise maybe unidentified or cursed. true = consumed.
@@ -2042,14 +2414,14 @@ function unequip(slot) {
   delete S.hero.equip[slot]; addItem(it); clampVit();
   log(`Снято: ${idef(it).name}.`);
 }
-function dropItem(uid) { returnRune(uid); const it = removeItem(uid); if (it) log(`Выброшено: ${idef(it).name}.`); }
+function dropItem(uid) { const it = removeItem(uid); returnRune(uid); if (it) log(`Выброшено: ${idef(it).name}.`); }
 function salvage(uid) {
   const it = findItem(uid); if (!it) return;
   const d = idef(it);
   if (!d.slot) { log('Разобрать можно только экипировку: оружие, броню или украшения.'); return; }
   const [mat, n] = salvageYield(d);
-  returnRune(uid);
   removeItem(uid);
+  returnRune(uid);
   S.mats[mat] = (S.mats[mat] || 0) + n;
   S.stats.salvaged = (S.stats.salvaged || 0) + 1;
   dailyProgress('salvage');
@@ -2065,8 +2437,8 @@ function returnRune(uid) {
   const rn = S.hero.runes && S.hero.runes[uid];
   if (!rn) return;
   delete S.hero.runes[uid];
-  if (addItem({ uid: S.uid++, key: 'rune', d: { name: runeName(rn), q: 'RARE', rune: { ...rn } } })) log(`Руна ${runeName(rn)} вернулась в сумку.`);
-  else log(`Руна ${runeName(rn)} утеряна: в сумках нет места.`);
+  const list = Array.isArray(rn) ? rn : [rn];
+  for (const r of list) { if (addItem({ uid: S.uid++, key: 'rune', d: { name: runeName(r), q: 'RARE', rune: { ...r } } })) log(`Руна ${runeName(r)} вернулась в сумку.`); else log(`Руна ${runeName(r)} утеряна: в сумках нет места.`); }
 }
 function socketRune(runeUid, slot) {
   const rune = findItem(runeUid); if (!rune) return;
@@ -2074,17 +2446,20 @@ function socketRune(runeUid, slot) {
   const gear = S.hero.equip[slot];
   if (!gear) { log('Сначала наденьте вещь в этот слот.'); return; }
   S.hero.runes = S.hero.runes || {};
-  if (S.hero.runes[gear.uid]) { log(`${idef(gear).name}: уже есть руна. Извлеките её, чтобы вставить другую.`); return; }
+  const arr = itemRunes(gear);
+  if (arr.length >= 3) { log(`${idef(gear).name}: все сокеты заняты (максимум 3).`); return; }
   removeItem(runeUid);
-  S.hero.runes[gear.uid] = { ...rd.rune };
-  log(`${idef(gear).name}: вставлена ${runeName(rd.rune)} (${runeText(rd.rune)}).`);
+  arr.push({ ...rd.rune });
+  log(`${idef(gear).name}: вставлена ${runeName(rd.rune)} (сокет ${arr.length}/3).`);
   clampVit(); SFX.play('craft');
 }
-function unsocketRune(slot) {
+function unsocketRune(slot, index = 0) {
   const gear = S.hero.equip[slot]; if (!gear) return;
-  const rn = S.hero.runes && S.hero.runes[gear.uid];
-  if (!rn) { log('В этом слоте нет руны.'); return; }
-  delete S.hero.runes[gear.uid];
+  const arr = itemRunes(gear);
+  if (!arr.length) { log('В этом слоте нет рун.'); return; }
+  const rn = arr.splice(index, 1)[0];
+  if (!rn) return;
+  if (!arr.length) delete S.hero.runes[gear.uid];
   if (addItem({ uid: S.uid++, key: 'rune', d: { name: runeName(rn), q: 'RARE', rune: { ...rn } } })) log(`${idef(gear).name}: извлечена ${runeName(rn)}.`);
   else log(`Руна ${runeName(rn)} утеряна: в сумках нет места.`);
   clampVit(); SFX.play('craft');
@@ -2113,6 +2488,18 @@ function drink(uid) {
   if (d.use && d.use.restore) { const g = Math.round(resMax() * d.use.restore); gainRes(g); log(`${d.name}: +${g} ${resDef().gen}.`); }
   if (d.use && d.use.buff) { S.hero.buffs = S.hero.buffs.filter((b) => b.name !== d.name); S.hero.buffs.push({ ...d.use.buff, name: d.name }); log(`${d.name}: ${d.use.text}.`); }
   if (d.use && d.use.cure) { if (S.hero.dot) { S.hero.dot = null; log('Яд выведен из тела.'); } else log('Вы не отравлены.'); }
+  if (d.use && d.use.teleport) teleportHero();
+}
+function teleportHero() {
+  const h = S.hero;
+  for (let t = 0; t < 40; t++) {
+    const nx = h.x + rint(-4, 4), ny = h.y + rint(-4, 4);
+    if (inb(nx, ny) && passable(nx, ny) && !occupied(nx, ny) && (nx !== h.x || ny !== h.y)) {
+      float(h.x, h.y, 'телепорт', '#b98af0'); h.x = nx; h.y = ny; burst(nx, ny, '#b98af0', 12, 2.2, 600); log('Вы телепортировались.');
+      return;
+    }
+  }
+  log('Телепорт не удался: рядом нет свободной клетки.');
 }
 const hasMats = (need) => Object.entries(need).every(([k, n]) => (S.mats[k] || 0) >= n);
 function payMats(need) { for (const [k, n] of Object.entries(need)) S.mats[k] -= n; }
@@ -2138,6 +2525,13 @@ function craft(id) {
   log(`Создано: ${d.name}${d.slot ? ` (${QUALITY[d.q].name}, ${d.stars}★)` : ''}.`);
   if (d.slot && (!S.best || QUAL_ORDER.indexOf(d.q) > QUAL_ORDER.indexOf(S.best.q))) S.best = { name: d.name, q: d.q };
 }
+function transmute(id) {
+  const t = TRANSMUTE.find((x) => x.id === id);
+  if (!t || !hasMats(t.need)) { log('Не хватает материалов для переплавки.'); return; }
+  payMats(t.need);
+  S.mats[t.out] = (S.mats[t.out] || 0) + t.n;
+  log(`Переплавка: ${t.desc}.`); SFX.play('craft');
+}
 function findAny(ref) { return ref.startsWith('eq:') ? S.hero.equip[ref.slice(3)] : findItem(Number(ref)); }
 function upgrade(ref) {
   const it = findAny(ref); if (!it || !it.d || !it.d.slot) return;
@@ -2159,8 +2553,8 @@ function upgrade(ref) {
 const boarAt = (x, y) => S.boars.find((b) => b.alive && b.x === x && b.y === y);
 function occupied(x, y) { return (S.hero.x === x && S.hero.y === y) || !!npcAt(x, y) || !!boarAt(x, y) || (S.pet && S.pet.alive && S.pet.x === x && S.pet.y === y); }
 function makeEnemy(type, x, y, lvl) {
-  const T = ETYPES[type], hp = Math.round((T.hp[0] + T.hp[1] * lvl * (1 + lvl / 120)) * NUMK);
-  return { id: S.uid++, type, x, y, hx: x, hy: y, lvl, hp, max: hp, frozen: 0, frost: 0, dot: null, alive: true, diedAt: 0 };
+  const T = ETYPES[type], hp = Math.round((T.hp[0] + T.hp[1] * lvl * (1 + lvl / 120)) * NUMK * difficulty().hp);
+  return { id: S.uid++, type, x, y, hx: x, hy: y, lvl, hp, max: hp, shield: T.shield ? Math.round(hp * 0.4) : 0, frozen: 0, frost: 0, dot: null, alive: true, diedAt: 0 };
 }
 function spawnEnemy(initial) {
   for (let t = 0; t < 300; t++) {
@@ -2179,7 +2573,7 @@ function spawnEnemy(initial) {
 function makeElite(e) {
   const T = ETYPES[e.type];
   e.elite = 1; e.lvl = clamp(e.lvl + 1, 1, Math.min(MAX_LVL, W.L.max + 1));
-  e.max = e.hp = Math.round((T.hp[0] + T.hp[1] * e.lvl * (1 + e.lvl / 120)) * 2.5 * NUMK);
+  e.max = e.hp = Math.round((T.hp[0] + T.hp[1] * e.lvl * (1 + e.lvl / 120)) * 2.5 * NUMK * difficulty().hp);
   return e;
 }
 const ename = (b) => b.type === 'champion' ? `${b.name}, ${CLASSES[b.cls].name.toLowerCase()}` : (b.guardian ? 'Страж: ' : '') + (b.elite ? ELITE_NAMES[b.type] : ETYPES[b.type].name);
@@ -2261,7 +2655,8 @@ function retreat(b, h) {
 }
 const UNDEAD = new Set(['skeleton', 'ghost', 'lich', 'abysslord', 'eternalguard']);
 const TRAITS = { wolf: 'стая: бьёт сильнее рядом с другими волками', spider: 'опутывает паутиной', arachna: 'опутывает паутиной',
-  bandit: 'отходит и стреляет', cultist: 'отходит и проклинает', skeleton: 'может собраться снова', ghost: 'оружие иногда проходит насквозь' };
+  bandit: 'отходит и стреляет', cultist: 'отходит и проклинает', skeleton: 'может собраться снова', ghost: 'оружие иногда проходит насквозь',
+  dungeonkeeper: 'призывает големов и таранит с разбега', shielder: 'поглощает урон щитом', shaman: 'исцеляет союзников', thornbeast: 'отражает урон шипами', blinker: 'телепортируется от ударов', frostwisp: 'замедляет героя' };
 // Reactions: what this hit does to an enemy already frozen, stunned, burning, poisoned or bleeding.
 function reactTo(b, sk, el) {
   const say = (t, c) => { float(b.x, b.y - 0.6, t, c); };
@@ -2290,7 +2685,7 @@ function enemyAttack(b, heavy) {
   const pack = b.type === 'wolf' ? Math.min(3, S.boars.filter((o) => o !== b && o.alive && o.type === 'wolf' && cheb(o, h) <= 1).length) : 0;
   if (pack) float(b.x, b.y - 0.35, `стая +${15 * pack}%`, '#c8a070');
   if (heavy) { float(h.x, h.y - 0.4, 'сокрушительный удар', '#ff4a3a'); log(`${ename(b)} обрушивает сокрушительный удар!`); }
-  const mult = (heavy ? 2.2 : 1) * (1 + 0.15 * pack) * (b.elite ? 1.25 : 1) * (b.elite && b.hp < b.max * 0.3 ? 1.4 : 1) * (charge ? 2 : 1) * (b.tdm || 1) * (inTier('frenzy') && b.hp < b.max * 0.5 ? 1.35 : 1);
+  const mult = (heavy ? 2.2 : 1) * (1 + 0.15 * pack) * (b.elite ? 1.25 : 1) * (b.elite && b.hp < b.max * 0.3 ? 1.4 : 1) * (charge ? 2 : 1) * (b.tdm || 1) * (inTier('frenzy') && b.hp < b.max * 0.5 ? 1.35 : 1) * (T.boss && b.phase ? 1 + (b.phaseDmg || 0.3) : 1) * (T.boss && b.enraged ? 1 + (b.enrageDmg || 0.5) : 1) * (b.type === 'champion' ? 1 + (b.dmgBonus || 0) : 1) * difficulty().dmg;
   if (charge) log(b.type === 'champion' ? `${ename(b)} бьёт в уязвимое место!` : `${T.name} таранит с разбега!`);
   let dmg = Math.max(1, Math.round((rint(T.dmg[0], T.dmg[1]) + T.dmg[2] * b.lvl) * NUMK * mult * (1 - armor() / 100)));
   if (h.shield > 0) {
@@ -2300,7 +2695,7 @@ function enemyAttack(b, heavy) {
   }
   if (dmg > 0) {
     h.hp -= dmg; animHit('hero'); SFX.play('hurt'); burst(h.x, h.y, '#d4473a', 7, 1.6); shakeScreen(Math.min(10, 3 + 14 * dmg / Math.max(1, maxHp())));
-    const thorns = talentGlobal('thorns');
+    const thorns = talentGlobal('thorns') + setSum('thorns');
     if (thorns && b.alive) { const refl = Math.round(dmg * thorns / 100); if (refl > 0) { b.hp -= refl; dealt(refl); float(b.x, b.y, `шипы ${fmt(refl)}`, '#9fe070'); if (b.hp <= 0) killEnemy(b); } }
     if (T.drain && cls().res !== 'rage') { const lost = Math.round(resMax() * 0.08); gainRes(-lost); float(h.x, h.y + 0.3, `−${lost} ${resDef().short}`, resDef().canvas); }
     if (fight) fight.taken += dmg; else fight = { start: S.turn, last: S.turn, dmg: 0, hits: 0, maxHit: 0, taken: dmg };
@@ -2310,14 +2705,81 @@ function enemyAttack(b, heavy) {
     if ((b.type === 'spider' || b.type === 'arachna') && !h.rooted && Math.random() < 0.25) { h.rooted = 2; float(h.x, h.y + 0.35, 'паутина', '#e8e8e8'); log('Вас опутала паутина: следующий ход не сойти с места. Атаковать и колдовать можно.'); }
     if (inTier('venom') && !h.dot) { h.dot = { dmg: Math.round((2 + 1.2 * b.lvl) * NUMK), turns: 3 }; log('Вы отравлены.'); }
     if (inTier('vampiric') && b.alive) { const g = Math.min(b.max - b.hp, Math.round(dmg * 0.4)); if (g > 0) { b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#c0304a'); } }
+    if (T.slow && !h.rooted) { h.rooted = 1; float(h.x, h.y + 0.3, 'замедлен', '#8fd3ff'); log('Вас замедлили: следующий ход не сойти с места.'); }
   }
+}
+// ---------- arena champions: they mirror a player class and cast a couple of its real skills ----------
+const CHAMPION_ACTIONS = {
+  mage:     [{ id: 'fireball', kind: 'spell', range: 4, cd: 2 }, { id: 'frost', kind: 'spell', range: 4, cd: 3, stun: 2 }, { id: 'flash', kind: 'aoe', cd: 4 }],
+  warrior:  [{ id: 'mortal', kind: 'melee', cd: 3 }, { id: 'bash', kind: 'melee', cd: 5, stun: 2 }, { id: 'shout', kind: 'buff', cd: 12 }],
+  paladin:  [{ id: 'judge', kind: 'melee', cd: 3 }, { id: 'light', kind: 'heal', cd: 5 }, { id: 'hammer', kind: 'spell', range: 3, cd: 5, stun: 1 }],
+  priest:   [{ id: 'smite', kind: 'spell', range: 4, cd: 2 }, { id: 'heal', kind: 'heal', cd: 5 }, { id: 'holyfire', kind: 'spell', range: 4, cd: 3 }],
+  ranger:   [{ id: 'aimed', kind: 'spell', range: 5, cd: 3 }, { id: 'poison', kind: 'spell', range: 4, cd: 4, dot: 1 }, { id: 'bandage', kind: 'heal', cd: 15 }],
+  robber:   [{ id: 'sinister', kind: 'melee', cd: 3 }, { id: 'kidney', kind: 'melee', cd: 6, stun: 3 }, { id: 'evasion', kind: 'buff', cd: 12 }],
+  druid:    [{ id: 'moonfire', kind: 'spell', range: 4, cd: 2 }, { id: 'regrowth', kind: 'heal', cd: 5 }, { id: 'roots', kind: 'spell', range: 3, cd: 4, stun: 2 }],
+  summoner: [{ id: 'strike', kind: 'melee', cd: 2 }, { id: 'empower', kind: 'buff', cd: 8 }],
+  necromancer: [{ id: 'decay', kind: 'spell', range: 4, cd: 3, dot: 1 }, { id: 'siphon', kind: 'spell', range: 3, cd: 3 }, { id: 'bonespear', kind: 'spell', range: 4, cd: 2 }],
+};
+function championCast(b, a) {
+  const h = S.hero, T = ETYPES[b.type];
+  const sk = skillById(a.id, b.cls), nm = sk ? sk.name : a.id;
+  if (a.kind === 'heal') { const g = Math.round(b.max * 0.35); b.hp = Math.min(b.max, b.hp + g); float(b.x, b.y, `+${fmt(g)}`, '#86c86e'); log(`${ename(b)}: ${nm}.`); return; }
+  if (a.kind === 'buff') { b.dmgBonus = 0.4; b.buffT = 6; float(b.x, b.y - 0.4, nm, '#f0e68c'); log(`${ename(b)}: ${nm} (+40% урона).`); return; }
+  if (Math.random() * 100 < dodgeChance()) { float(h.x, h.y, 'уклон', '#9a9677'); log(`Вы увернулись от удара ${ename(b).toLowerCase()}.`); return; }
+  if (a.stun && !(h.rooted > 0)) { h.rooted = a.stun; float(h.x, h.y + 0.3, 'оглушён', '#f0e68c'); }
+  if (a.dot && !h.dot) { h.dot = { dmg: Math.round((2 + 1.5 * b.lvl) * NUMK), turns: 3 }; log('Вы отравлены.'); }
+  const base = (sk && sk.dmg) ? (rint(sk.dmg[0], sk.dmg[1]) + Math.floor(T.dmg[2] * b.lvl)) : (rint(T.dmg[0], T.dmg[1]) + T.dmg[2] * b.lvl);
+  let dmg = Math.max(1, Math.round(base * NUMK * (1 + (b.dmgBonus || 0)) * (1 - armor() / 100) * (b.tdm || 1) * difficulty().dmg));
+  if (h.shield > 0) { const ab = Math.min(h.shield, dmg); h.shield -= ab; dmg -= ab; if (h.shield === 0) { h.shieldT = 0; log('Щит разбит.'); } }
+  flash(h.x, h.y, 'fx_ranger_aimed'); animLunge(b.id, h.x - b.x, h.y - b.y);
+  if (dmg > 0) {
+    h.hp -= dmg; animHit('hero'); SFX.play('hurt'); burst(h.x, h.y, '#d4473a', 7, 1.6); shakeScreen(Math.min(10, 3 + 14 * dmg / Math.max(1, maxHp())));
+    if (fight) fight.taken += dmg; else fight = { start: S.turn, last: S.turn, dmg: 0, hits: 0, maxHit: 0, taken: dmg };
+    log(`${ename(b)} ${b.lvl} ур. ${nm}: −${fmt(dmg)} HP.`); float(h.x, h.y, `−${fmt(dmg)}`, '#ff6b5b', { size: 26, pop: true });
+    if (cls().res === 'rage') gainRes(Math.round(dmg * 1.5 * 100 / maxHp() * 2) + 2);
+  }
+}
+function championTick(b) {
+  const h = S.hero, acts = CHAMPION_ACTIONS[b.cls] || [];
+  b.ccd = b.ccd || {};
+  for (const k in b.ccd) b.ccd[k] = Math.max(0, b.ccd[k] - 1);
+  if (b.buffT > 0 && --b.buffT === 0) b.dmgBonus = 0;
+  const ready = (i) => (b.ccd[i] || 0) <= 0;
+  let idx = -1;
+  if (b.hp < b.max * 0.5) idx = acts.findIndex((a, i) => a.kind === 'heal' && ready(i));
+  if (idx < 0 && cheb(b, h) <= 1 && !(h.rooted > 0)) idx = acts.findIndex((a, i) => a.kind === 'melee' && a.stun && ready(i));
+  if (idx < 0) idx = acts.findIndex((a, i) => (a.kind === 'melee' || a.kind === 'spell' || a.kind === 'aoe') && ready(i));
+  if (idx < 0 && !b.dmgBonus) idx = acts.findIndex((a, i) => a.kind === 'buff' && ready(i));
+  const a = idx >= 0 ? acts[idx] : null;
+  if (a && (a.kind === 'heal' || a.kind === 'buff')) { b.ccd[idx] = (a.cd || 2) + 1; championCast(b, a); return; }
+  const range = a ? (a.range || 1) : 1;
+  if (a && cheb(b, h) <= range) { b.ccd[idx] = (a.cd || 2) + 1; championCast(b, a); return; }
+  if (cheb(b, h) <= 1) { enemyAttack(b); return; }
+  for (let s = 0; s < 1 + (hostile(b) ? 1 : 0); s++) { stepToward(b, h); if (cheb(b, h) <= range) break; }
+}
+// Boss phases: at 50% HP a boss shifts its pattern; below 30% it enrages. Flags live on the boss, not on elites.
+function bossPhase(b, T) {
+  b.phase = 1; b.phaseDmg = 0.3;
+  if (T.summon) b.summonEvery = Math.max(2, T.summon.every - 2);
+  b.wcd = 0;
+  burst(b.x, b.y, T.color || '#f0c040', 30, 3, 700); shakeScreen(8);
+  float(b.x, b.y - 0.6, 'фаза II', '#f0a040');
+  log(`${T.name} переходит во вторую фазу: урон растёт${T.summon ? ', призыв чаще' : ''}.`);
+}
+function bossEnrage(b, T) {
+  b.enraged = 1; b.enrageDmg = 0.5;
+  burst(b.x, b.y, '#ff4a3a', 26, 3, 600); shakeScreen(9);
+  float(b.x, b.y - 0.6, 'ярость', '#ff4a3a');
+  log(`${T.name} впадает в ярость: урон +50%!`);
 }
 function questFits(q, b) {
   if (q.type === 'any') return b.lvl >= S.hero.lvl + q.rel;
   return b.type === q.type && b.lvl >= (q.minLvl || 0);
 }
 const curQuest = () => QUESTS[S.quest.i] || BOUNTY;
+const curSide = () => SIDE_QUESTS[S.side.i % SIDE_QUESTS.length];
 function killEnemy(b) {
+  if (!b.alive) return;
   if (b.type === 'skeleton' && !b.revived && !b.minion && b.lastElem !== 'holy' && b.lastElem !== 'fire' && Math.random() < 0.5) {
     b.revived = 1; b.hp = Math.round(b.max * 0.4); b.frozen = Math.max(b.frozen, 2); b.frost = 0; b.dot = null; b.windup = null;
     float(b.x, b.y - 0.35, 'собирается!', '#d8d8c0'); log('Кости скелета со скрипом собираются обратно! Добейте его. Огонь и свет не дают нежити подняться.');
@@ -2346,7 +2808,7 @@ function killEnemy(b) {
   if (T.boss) dailyProgress('boss');
   dailyProgress('streak', streakN);
   const xp = Math.max(1, Math.round(streakMul * (6 + 12 * b.lvl) * T.xp * (b.elite ? 4 : 1) * (b.minion ? 0.3 : 1) * (diff > 2 ? Math.max(0.1, 1 - (diff - 2) * 0.2) : 1)));
-  const coins = Math.max(1, Math.round(streakMul * rint(2 + 3 * b.lvl, 6 + 5 * b.lvl) * (b.elite ? 5 : 1) * (T.boss ? 20 : 1) * (b.minion ? 0.2 : 1) * (1 + talentGlobal('gold') / 100)));
+  const coins = Math.max(1, Math.round(streakMul * rint(2 + 3 * b.lvl, 6 + 5 * b.lvl) * (b.elite ? 5 : 1) * (T.boss ? 20 : 1) * (b.minion ? 0.2 : 1) * (1 + (talentGlobal('gold') + eternitySum('gold')) / 100)));
   S.money += coins;
   log(`${ename(b)} ${b.lvl} ур. повержен. +${xp} опыта, +${moneyText(coins)}.`);
   if (T.boss) log(`Босс «${T.name}» повержен! Он вернётся через 120 ходов.`);
@@ -2355,17 +2817,18 @@ function killEnemy(b) {
     S.quest.kills++;
     log(S.quest.kills >= q.need ? `Задание «${q.title}» выполнено. Вернитесь к трактирщику.` : `«${q.title}»: ${S.quest.kills} / ${q.need}.`);
   }
+  if (S.side.state === 'active' && curSide().type === 'kill' && b.type === curSide().enemy) S.side.have = Math.min(curSide().need, (S.side.have || 0) + 1);
   const drops = [], mats = {};
   const addM = (k, n) => { mats[k] = (mats[k] || 0) + n; };
   if (Math.random() < 0.15) drops.push(genPotion(b.lvl));
   if (!b.minion && Math.random() < 0.6) addM(pick(T.junk), rint(1, 2));
   if (b.minion && Math.random() < 0.3) addM(pick(T.junk), 1);
-  if (!b.minion && Math.random() < 0.13 + 0.003 * b.lvl) drops.push(genItem(b.lvl));
-  if (b.elite) { drops.push(genItem(b.lvl, weighted(ELITE_ODDS), null, null, Math.max(2, weighted(STAR_ODDS)))); addM('mark', 1); addM(pick(T.junk), rint(2, 3)); if (Math.random() < 0.35) drops.push(genRune(clamp(Math.floor(b.lvl / 10), 1, 5))); }
+  if (!b.minion && Math.random() < 0.13 + 0.003 * b.lvl) drops.push(genLootItem(b.lvl));
+  if (b.elite) { drops.push(genLootItem(b.lvl, weighted(ELITE_ODDS), Math.max(2, weighted(STAR_ODDS)))); addM('mark', 1); addM(pick(T.junk), rint(2, 3)); if (Math.random() < 0.35) drops.push(genRune(clamp(Math.floor(b.lvl / 10), 1, 5))); }
   const setDrop = setFor(b.lvl);
   if (setDrop && (b.elite && Math.random() < 0.25 || T.boss && Math.random() < 0.7)) drops.push(genSetItem(setDrop, b.lvl));
   if (T.boss) {
-    drops.push(genItem(b.lvl, weighted(BOSS_ODDS), null, null, Math.max(2, weighted(STAR_ODDS))), genItem(b.lvl, weighted(BOSS_ODDS), null, null, Math.max(2, weighted(STAR_ODDS))));
+    drops.push(genLootItem(b.lvl, weighted(BOSS_ODDS), Math.max(2, weighted(STAR_ODDS))), genLootItem(b.lvl, weighted(BOSS_ODDS), Math.max(2, weighted(STAR_ODDS))));
     addM(T.trophy, 1); addM('mark', rint(1, 2)); T.junk.forEach((k) => addM(k, rint(2, 3)));
     const rt = clamp(Math.floor(b.lvl / 10), 1, 5);
     drops.push(genRune(rt));
@@ -2413,19 +2876,22 @@ const MAX_BAGS = 10, BAG_PRICES = [5000, 10000, 20000];
 const bagPrice = () => BAG_PRICES[S.hero.bags.length - BAGS];
 const travelCost = (L) => L.id === 'valley' ? 0 : Math.round(40 * (L.i + 1) * (1 + S.hero.lvl / 10));
 const refreshPrice = () => 50 + 20 * S.hero.lvl;
+const gamblePrice = () => 150 + 30 * S.hero.lvl;
+const runeTierFor = () => clamp(1 + Math.floor(S.hero.lvl / 12), 1, 5);
+const runeBuyPrice = (tier) => 200 * tier * (tier + 1);
 const qmoney = (q) => qxp(q) * 4;
 function pay(c) { if (S.money < c) { log(`Не хватает денег: нужно ${moneyText(c)}.`); return false; } S.money -= c; if (c) SFX.play('coin'); return true; }
 const SHOP_ODDS = [['NORMAL', 45], ['EXPENSIVE', 35], ['RARE', 16], ['UNIQUE', 4]];
 function ensureShop() {
   const h = S.hero;
   if (S.shop && S.shop.loc === S.loc && S.shop.lvl === h.lvl && S.turn - S.shop.turn < 150) return;
-  S.shop = { loc: S.loc, lvl: h.lvl, turn: S.turn, items: Array.from({ length: 6 }, () => genItem(h.lvl, weighted(SHOP_ODDS), null, null, weighted([[1, 45], [2, 35], [3, 20]]))) };
+  S.shop = { loc: S.loc, lvl: h.lvl, turn: S.turn, items: Array.from({ length: 6 }, () => genLootItem(h.lvl, weighted(SHOP_ODDS), weighted([[1, 45], [2, 35], [3, 20]]))) };
 }
 let shopTab = 'buy';
 const qColor = (q) => ({ TRASH: '#8b887b', NORMAL: '#e6e3b9', EXPENSIVE: '#86c86e', RARE: '#62a1f2', UNIQUE: '#b98af0', LEGENDARY: '#f0a040', MYTHICAL: '#ff5a8a', ARTIFACT: '#ff2a3a' }[q]);
 function gainXp(n) {
   const h = S.hero; if (h.lvl >= MAX_LVL) return;
-  h.xp += Math.round(n * (1 + talentGlobal('xp') / 100));
+  h.xp += Math.round(n * (1 + (talentGlobal('xp') + eternitySum('xp')) / 100));
   while (h.lvl < MAX_LVL && h.xp >= xpNext(h.lvl)) {
     h.xp -= xpNext(h.lvl); h.lvl++;
     for (const [k, v] of Object.entries(cls().grow)) h.base[k] += v;
@@ -2450,7 +2916,11 @@ function explore() {
 // The world lives on its own clock: every TICK ms enemies move and strike, poisons tick, cooldowns and buffs run down.
 // The hero acts on its own timing: a step takes MOVE_MS, a strike or a skill ACT_MS. The world stops while a panel
 // is open or the tab is hidden. Held movement keys keep walking; clicking an enemy walks up and keeps attacking.
-const TICK = 600, MOVE_MS = 190, ACT_MS = 600, ENEMY_ATK = 2;   // enemy strikes every 2 ticks = 1.2 s
+// Tempo (anti-kite pass): hero and enemies now act on the same clock — one action per 600 ms tick.
+// ENEMY_ATK=1 makes enemies strike every tick instead of every other tick, and the chase lunge below adds
+// an extra pursuit step while chasing, so ranged classes can no longer kite melee for free while melee
+// stays a symmetric trade (hero attacks once per tick, enemy strikes once per tick when in reach).
+const TICK = 600, MOVE_MS = 190, ACT_MS = 600, ENEMY_ATK = 1;
 let heroReady = 0, nextTick = 0, rtTest = false, pendingAct = null, saveAt = 0;
 const held = new Set();
 const heroAct = (ms) => { heroReady = performance.now() + ms; };
@@ -2473,7 +2943,12 @@ function worldTick() {
   for (const b of S.boars) {
     if (!b.alive) continue;
     const T = ETYPES[b.type];
-    if (T.summon && cheb(b, h) <= T.aggro) { b.tick = (b.tick || 0) + 1; if (b.tick % T.summon.every === 0) summon(b, T, spawned); }
+    if (T.boss) {
+      if (!b.phase && b.hp < b.max * 0.5) bossPhase(b, T);
+      if (!b.enraged && b.hp < b.max * 0.3) bossEnrage(b, T);
+    }
+    if (T.summon && cheb(b, h) <= T.aggro) { b.tick = (b.tick || 0) + 1; if (b.tick % (b.summonEvery || T.summon.every) === 0) summon(b, T, spawned); }
+    if (T.heal && b.alive) { b.tick = (b.tick || 0) + 1; if (b.tick % T.heal === 0) { let healed = 0; for (const o of S.boars) if (o !== b && o.alive && o.hp < o.max && cheb(o, b) <= 3) { const g = Math.round(o.max * 0.15); o.hp = Math.min(o.max, o.hp + g); float(o.x, o.y, `+${fmt(g)}`, '#86c86e'); healed++; } if (healed) { float(b.x, b.y - 0.4, 'исцеление', '#86c86e'); log(`${ename(b)} исцеляет союзников.`); } } }
     if (b.dot && b.dot.turns > 0) {
       b.hp -= b.dot.dmg; b.dot.turns--; dealt(b.dot.dmg);
       float(b.x, b.y, `−${fmt(b.dot.dmg)}`, b.dot.color || '#c58cff', { size: 20 });
@@ -2482,18 +2957,23 @@ function worldTick() {
     }
     if (b.burning > 0) b.burning--;
     if (b.blind > 0) b.blind--;
+    if ((b.ccResist || 0) > 0 && b.frozen <= 0) b.ccResist = Math.max(0, b.ccResist - 0.5);
     if (b.frozen > 0) { b.frozen--; continue; }
-    if (b.type === 'champion' && !b.healed && b.hp < b.max * 0.35 && (b.cls === 'priest' || b.cls === 'paladin')) { b.healed = 1; const g = Math.round(b.max * 0.35); b.hp += g; float(b.x, b.y, `+${fmt(g)}`, '#86c86e'); log(`${ename(b)} лечится светом.`); continue; }
     const reach = b.type === 'champion' ? (RANGED_CLS.has(b.cls) ? 3 : 1) : (T.range || 1);
     let d = cheb(b, h);
     if (!hostile(b)) { if (Math.random() < 0.3) wander(b); continue; }
+    if (buffVal('invis') > 0 && !T.boss && !b.elite && !b.guardian && b.type !== 'champion' && Math.random() < 0.7) { if (b.angry) b.angry = 0; wander(b); continue; }
+    if (b.type === 'champion') { championTick(b); if (h.hp <= 0) { die(); break; } continue; }
     if (b.windup) { if (--b.windup.left > 0) continue; resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
     if (canWindup(b, T) && (d <= 1 || (reach > 1 && d <= reach)) && (b.wcd = (b.wcd || 0) - 1) <= 0 && Math.random() < 0.4) { startWindup(b, h, reach, d); continue; }
     if (d <= 1 && (b.type === 'bandit' || b.type === 'cultist') && !b.elite && Math.random() < 0.5 && retreat(b, h)) continue;
-    // enemies strike once every ENEMY_ATK ticks (1.2 s), the first blow lands as soon as they reach you
+    if (T.teleport && d <= 1 && Math.random() < 0.5) { for (let t = 0; t < 20; t++) { const nx = 2 + Math.floor(Math.random() * (N - 4)), ny = 2 + Math.floor(Math.random() * (N - 4)); if (passable(nx, ny) && !occupied(nx, ny) && cheb({ x: nx, y: ny }, h) >= 3) { float(b.x, b.y, 'телепорт', '#b98af0'); b.x = nx; b.y = ny; burst(nx, ny, '#b98af0', 10, 2, 500); break; } } continue; }
+    if (hasArtAura('ae_slow') && d <= 2 && Math.random() < 0.4) { float(b.x, b.y - 0.3, 'замедлен', '#8fd3ff'); continue; }
+    // enemies strike once every ENEMY_ATK ticks, the first blow lands as soon as they reach you
     if (d <= reach) { b.acd = (b.acd || 0) - 1; if (b.acd > 0) continue; b.acd = ENEMY_ATK; enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
     if (d <= (b.aggro || T.aggro)) {
-      for (let s = 0; s < (T.speed || 1) + (inTier('swift') ? 1 : 0); s++) { if (b.hunt) huntStep(b, h); else stepToward(b, h); d = cheb(b, h); if (d <= reach) break; }
+      // Chase lunge: +1 step while hunting a hero that is out of reach, so fleeing is punished.
+      for (let s = 0; s < (T.speed || 1) + (inTier('swift') ? 1 : 0) + (hostile(b) ? 1 : 0); s++) { if (b.hunt) huntStep(b, h); else stepToward(b, h); d = cheb(b, h); if (d <= reach) break; }
     } else if (Math.random() < 0.3) wander(b);
   }
   if (h.dot && h.hp > 0) {
@@ -2520,6 +3000,7 @@ function worldTick() {
   for (const b of h.buffs) if (--b.turns === 0) log(`${b.name}: эффект закончился.`);
   h.buffs = h.buffs.filter((b) => b.turns > 0);
   petTick();
+  metaPetTick();
   instanceTick(); checkAch();
   explore(); saveSoon(); render();
 }
@@ -2531,8 +3012,8 @@ function die() {
     return;
   }
   if (S.inst) {
-    const arena = S.inst.kind === 'arena';
-    log(arena ? 'Поражение на арене. Серия побед прервана.' : 'Вы пали в подземелье. Вас вынесли к входу.');
+    const arena = S.inst.kind === 'arena', endless = S.inst.kind === 'endless';
+    log(arena ? 'Поражение на арене. Серия побед прервана.' : endless ? `Поражение в бесконечном бою. Рекорд: ${S.stats.endlessBest || 0}.` : 'Вы пали в подземелье. Вас вынесли к входу.');
     if (arena) S.stats.arenaStreak = 0;
     h.hp = maxHp(); h.res = cls().res === 'rage' ? 0 : resMax(); h.shield = 0; h.shieldT = 0; h.buffs = []; h.dot = null;
     stopWalk(); targeting = null; leaveInstance(); return;
@@ -2553,7 +3034,7 @@ function setDir(dx, dy) {
 function face(t) { setDir(Math.sign(t.x - S.hero.x), Math.sign(t.y - S.hero.y)); }
 
 // ---------- skills ----------
-function power(sk) { let p = 1 + setSum('power:all') / 100; if (sk.school) { p += schoolTalentSum(sk.school, 'power') / 100 + setSum('power:' + sk.school) / 100 + schoolCap(sk.school, 'empower') / 100; } return p * reincBonus(8); }
+function power(sk) { let p = 1 + setSum('power:all') / 100; if (sk.school) { p += schoolTalentSum(sk.school, 'power') / 100 + setSum('power:' + sk.school) / 100 + schoolCap(sk.school, 'empower') / 100; } return p * reincBonus(8) * (1 + eternitySum('power') / 100); }
 function skillCost(sk) {
   let c = sk.cost; if (!c) return 0;
   if (cls().res === 'mana') c *= 1 + 0.05 * (S.hero.lvl - 1);
@@ -2582,7 +3063,23 @@ function rollDamage(sk) {
   const crit = Math.random() * 100 < critChance();
   return { dmg: Math.round((crit ? d * 2 : d) * NUMK), crit };
 }
+// Named-unique procs: fire on the hero's damaging hits, using existing status/reaction mechanics.
+function applyProcs(b, hitDmg) {
+  if (!hitDmg || b.hp <= 0) return;
+  for (const it of Object.values(S.hero.equip)) {
+    const d = idef(it); const p = d && d.proc; if (!p) continue;
+    if (Math.random() > (p.chance || 1)) continue;
+    if (p.burn) { b.burning = 3; float(b.x, b.y - 0.35, 'подожжён', '#ff8a3a'); }
+    if (p.freeze || p.stun) { const T2 = ETYPES[b.type]; const base = p.freeze || p.stun; b.ccResist = (b.ccResist || 0) + 1; const st2 = (T2.boss || b.elite) ? Math.max(1, base - 1) : base; const eff = Math.max(1, Math.round(st2 / (1 + 0.6 * Math.max(0, b.ccResist - 1)))); b.frozen = Math.max(b.frozen || 0, eff); b.frost = p.freeze ? 1 : 0; float(b.x, b.y - 0.35, p.freeze ? 'заморожен' : 'оглушён', p.freeze ? '#8fd3ff' : '#f0e68c'); if (b.windup) { b.windup = null; b.wcd = 3; float(b.x, b.y - 0.7, 'замах сорван', '#86c86e'); } }
+    if (p.poison && !b.dot) { b.dot = { dmg: Math.max(1, Math.round((p.poison[0] * lvlMult() + attr('STR') / 5) * NUMK)), turns: p.poison[1], color: '#9fe070' }; float(b.x, b.y - 0.6, 'яд', '#9fe070'); }
+    if (p.bleed && !b.dot) { b.dot = { dmg: Math.max(1, Math.round((p.bleed[0] * lvlMult() + attr('STR') / 5) * NUMK)), turns: p.bleed[1], color: '#ff6b5b' }; float(b.x, b.y - 0.6, 'кровотечение', '#ff6b5b'); }
+    if (p.extraDmg) { const ex = Math.max(1, Math.round(hitDmg * (p.extraDmg - 1))); b.hp -= ex; dealt(ex, { hit: true, by: d.name }); float(b.x, b.y - 0.5, fmt(ex), '#c8d8ff', { size: 22, pop: true }); }
+    if (p.lifesteal) heal(hitDmg * p.lifesteal);
+    if (b.hp <= 0) break;
+  }
+}
 function hitEnemy(b, sk) {
+  if (!b.alive) return;
   const sprite = fxKey(sk), T = ETYPES[b.type];
   if (!b.angry && !hostile(b)) float(b.x, b.y - 0.55, 'в ярости!', '#ff6a4a');
   b.angry = 1;
@@ -2607,13 +3104,16 @@ function hitEnemy(b, sk) {
     if (wk === 'bow') { const dist = cheb(b, S.hero); if (dist > 1) dmg = Math.round(dmg * (1 + Math.min(0.4, 0.1 * (dist - 1)))); }
     if (wk === 'longbow') { const dist = cheb(b, S.hero); if (dist > 1) dmg = Math.round(dmg * (1 + Math.min(0.6, 0.12 * (dist - 1)))); }
     if (wk === 'warhammer' && b.frozen > 0 && !b.frost) dmg = Math.round(dmg * 1.3);
+    if (b.shield > 0) { const ab = Math.min(b.shield, dmg); b.shield -= ab; dmg -= ab; float(b.x, b.y - 0.5, `щит −${fmt(ab)}`, '#8fd3ff'); }
     hitDmg = dmg;
     b.hp -= dmg;
     dmgFloat(b, dmg, { crit: r.crit, combo: !!(comboNow && comboNow.mult), react: !!re });
     dealt(Math.min(dmg, Math.max(0, b.hp + dmg)), { hit: true, crit: r.crit, by: sk.name });
     if (sk.weapon && cls().res === 'rage' && sk.id === 'strike') gainRes(12);
     const ls = (sk.lifesteal || 0) + talentGlobal('lifesteal') + setSum('lifesteal'); if (ls) heal(dmg * ls / 100);
+    if (T.reflect && b.alive && dmg > 0) { const refl = Math.max(1, Math.round(dmg * 0.25)); let rd = refl; const hh = S.hero; if (hh.shield > 0) { const a = Math.min(hh.shield, rd); hh.shield -= a; rd -= a; } if (rd > 0) { rd = Math.min(rd, hh.hp - 1); if (rd > 0) { hh.hp -= rd; animHit('hero'); } } float(hh.x, hh.y, `шипы −${fmt(refl)}`, '#9fe070'); }
   }
+  applyProcs(b, hitDmg);
   flash(b.x, b.y, sprite);
   if (hitDmg) {
     const extra = (k, label) => { if (b.hp <= 0) return; const ex = Math.max(1, Math.round(hitDmg * k)); b.hp -= ex; dealt(ex, { hit: true, by: label }); float(b.x, b.y - 0.35, `${label} ${fmt(ex)}`, '#c8d8ff', { size: 24, pop: true }); };
@@ -2646,8 +3146,12 @@ function hitEnemy(b, sk) {
   if (b.elite && !b.enraged && b.hp < b.max * 0.3) { b.enraged = 1; log(`${ename(b)} приходит в ярость: урон +40%!`); float(b.x, b.y - 0.35, 'ярость', '#ff5a4a'); }
   const st = skillStun(sk) + (comboNow && comboNow.stun || 0) + asp.reduce((s, a) => s + (a.stun || 0), 0) + ((wk === 'mace' && hitDmg && Math.random() < 0.15) || (wk === 'warhammer' && hitDmg && Math.random() < 0.3) ? 1 : 0), icy = !!(sk.frost || (comboNow && comboNow.frost) || asp.some((a) => a.frost));
   if (st) {
-    const st2 = T.boss ? Math.max(1, st - 1) : st;
-    b.frozen = Math.max(b.frozen, st2); b.frost = icy ? 1 : 0;
+    // Diminishing returns on crowd control: each recent stun/freeze raises the target's resistance,
+    // so chained stuns/freezes cannot lock a boss forever. ccResist decays while the target is not CC'd.
+    b.ccResist = (b.ccResist || 0) + 1;
+    const st2 = (T.boss || b.elite) ? Math.max(1, st - 1) : st;
+    const eff = Math.max(1, Math.round(st2 / (1 + 0.6 * Math.max(0, b.ccResist - 1))));
+    b.frozen = Math.max(b.frozen, eff); b.frost = icy ? 1 : 0;
     float(b.x, b.y - 0.35, icy ? 'заморожен' : 'оглушён', icy ? '#8fd3ff' : '#f0e68c');
     if (b.windup) { b.windup = null; b.wcd = 3; float(b.x, b.y - 0.7, 'замах сорван', '#86c86e'); log(`Вы сорвали замах: ${ename(b).toLowerCase()} не успевает ударить.`); }
   }
@@ -2754,6 +3258,11 @@ const COMBOS = {
     { id: 'loyal', name: 'Верный спутник', seq: ['extend', 'empower'], refund: 1, petBuffPlus: 1, text: 'Усиление питомца на 50% сильнее, на 3 хода дольше и бесплатно' },
     { id: 'together', name: 'Удар вместе', seq: ['empower', 'strike'], mult: 1.5, petHeal: 0.3, text: 'Удар посохом ×1,5, питомец лечится на 30%' },
   ],
+  necromancer: [
+    { id: 'blight', name: 'Пожирающая тьма', seq: ['decay', 'lifedrain'], mult: 1.5, text: 'Всплеск тьмы ×1,5' },
+    { id: 'bonechill', name: 'Костяной хлад', seq: ['bonespear', 'grave'], mult: 1.4, stun: 1, text: 'Могильный хлад ×1,4 и оглушение' },
+    { id: 'drain', name: 'Вытягивание', seq: ['siphon', 'decay'], mult: 1.3, refund: 1, text: 'Разложение ×1,3 и бесплатно' },
+  ],
 };
 let comboNow = null;
 let actionDmg = null;   // damage of the skill being used right now, for one log line
@@ -2830,7 +3339,7 @@ function useSkillCore(i, wx, wy) {
     targeting = null; face({ x: wx, y: wy });
     if (sk.blink) {
       if (passable(wx, wy) && !occupied(wx, wy)) { h.x = wx; h.y = wy; float(h.x, h.y, sk.name, '#8fd3ff'); }
-      else log('Туда нельзя переместиться.');
+      else { log('Туда нельзя переместиться.'); render(); return; }
     } else {
       fxDelay = shoot(h, { x: wx, y: wy }, sk);
       const hit = S.boars.filter((b) => b.alive && cheb(b, { x: wx, y: wy }) <= sk.aoe);
@@ -2933,14 +3442,14 @@ function stepWalk() {
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (occupied(nx, ny) || !passable(nx, ny)) { stopWalk(); render(); return; }
   if (h.rooted > 0) { stopWalk(); log('Вы опутаны паутиной: сделайте ход на месте (пробел) или атакуйте.'); render(); return; }
-  setDir(nx - h.x, ny - h.y); h.x = nx; h.y = ny; heroAct(MOVE_MS);
+  setDir(nx - h.x, ny - h.y); h.x = nx; h.y = ny; heroAct(heroMoveMs());
   endTurn();
   if (!walk || !S) return;
   if (walk.mode === 'move') {
     if (h.x === tx && h.y === ty) { stopWalk(); return; }
     if (S.boars.some((b) => b.alive && hostile(b) && cheb(b, h) <= 1)) { log('Рядом враг!'); stopWalk(); render(); return; }
   }
-  walkTimer = setTimeout(stepWalk, MOVE_MS + 5);
+  walkTimer = setTimeout(stepWalk, heroMoveMs() + 5);
 }
 function tryStep(dx, dy) {
   if (!heroCanAct()) return;
@@ -2953,7 +3462,7 @@ function tryStep(dx, dy) {
   if (gateAt(nx, ny)) { tryGate(nx, ny); return; }
   if (!passable(nx, ny)) { render(); return; }
   if (h.rooted > 0) { float(h.x, h.y, 'опутан', '#e8e8e8'); log('Вы вырываетесь из паутины.'); heroAct(ACT_MS); endTurn(); return; }
-  h.x = nx; h.y = ny; heroAct(MOVE_MS); endTurn();
+  h.x = nx; h.y = ny; heroAct(heroMoveMs()); endTurn();
 }
 function wait() { stopWalk(); targeting = null; held.clear(); render(); }
 function onCell(wx, wy) {
@@ -2971,10 +3480,10 @@ function onCell(wx, wy) {
 }
 
 // ---------- effects ----------
-function float(x, y, text, color, o = {}) { fx.push({ k: 't', x, y, text, color, t: performance.now() + fxDelay, size: o.size || 22, pop: !!o.pop, jx: o.pop && !reduced ? (Math.random() * 2 - 1) * 12 : 0, life: o.life || 900 }); }
+function float(x, y, text, color, o = {}) { fx.push({ k: 't', x, y, text, color, t: performance.now() + fxDelay, size: (o.size || 22), pop: !!o.pop, jx: o.pop && !reduced ? (Math.random() * 2 - 1) * 12 : 0, life: o.life || 900 }); }
 // Damage dealt by the hero: bigger for crits, combos and heavy hits; pops in, then rises.
 function dmgFloat(b, dmg, o = {}) {
-  const big = dmg >= b.max * 0.25, size = o.combo ? 36 : o.crit ? 34 : big ? 30 : 26;
+  const big = dmg >= b.max * 0.25, size = (o.combo ? 36 : o.crit ? 34 : big ? 30 : 26) * (OPTS.dmgScale || 1);
   const color = o.combo ? '#ffd24a' : o.react ? '#ffb070' : o.crit ? '#fff07a' : '#ffffff';
   float(b.x, b.y, (o.crit ? 'КРИТ ' : '') + fmt(dmg), color, { size, pop: true, life: 1150 });
 }
@@ -3045,13 +3554,29 @@ function checkAch() {
     if (S.ach[id] || !ok(S)) continue;
     S.ach[id] = S.turn; S.money += reward;
     log(`Достижение «${name}»!${reward ? ` +${moneyText(reward)}.` : ''}`);
+    if (unlockTitle(id)) log(`Открыт титул «${TITLES[id]}».`);
+    if (id === 'hunter' && unlockMetaPet('raven')) log('Открыт мета-питомец: Ворон-разведчик.');
+    if (id === 'bossall' && unlockMetaPet('dragonet')) log('Открыт мета-питомец: Дракончик.');
     float(S.hero.x, S.hero.y - 0.7, 'достижение!', '#f0c040'); SFX.play('ach');
   }
 }
 
 // ---------- sound: synthesized with WebAudio, no files ----------
-const OPTS = (() => { try { return { sfx: true, music: true, ...JSON.parse(localStorage.getItem('alonar-settings') || '{}') }; } catch (e) { return { sfx: true, music: true }; } })();
+const OPTS = (() => { try { return { sfx: true, music: true, uiScale: 1, colorblind: false, dmgScale: 1, ...JSON.parse(localStorage.getItem('alonar-settings') || '{}') }; } catch (e) { return { sfx: true, music: true, uiScale: 1, colorblind: false, dmgScale: 1 }; } })();
 function saveOpts() { try { localStorage.setItem('alonar-settings', JSON.stringify(OPTS)); } catch (e) { /* ignore */ } }
+let cbStyle = null;
+function applyOpts() {
+  const sc = OPTS.uiScale || 1;
+  // zoom scales everything in Chromium/WebKit; Firefox (126+) supports it too, but older Firefox ignores it.
+  document.documentElement.style.zoom = String(sc);
+  document.documentElement.style.setProperty('--ui-scale', String(sc));
+  document.documentElement.style.fontSize = (15 * sc) + 'px';
+  document.body.style.fontSize = (15 * sc) + 'px';
+  if (OPTS.colorblind) {
+    if (!cbStyle) { cbStyle = document.createElement('style'); cbStyle.textContent = `[data-cb] .fill.hp{background:#3a7aff!important}[data-cb] .chip.poison{color:#ff9a3a!important;border-color:#ff9a3a88!important}[data-cb] .fill.xp{background:#4ad0c0!important}[data-cb] .fill.shield{background:#c9b3ff!important}`; document.head.appendChild(cbStyle); }
+    document.body.setAttribute('data-cb', '1');
+  } else document.body.removeAttribute('data-cb');
+}
 const SFX = (() => {
   let ac = null, out = null, musGain = null, timer = 0, nextT = 0, step = 0;
   function audio() {
@@ -3523,6 +4048,13 @@ function drawEnemySprite(b, sx, sy) {
   else { const z = b.elite ? 84 : 72; spr(sprites['en_' + b.type], sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
 }
 function lvlColor(l) { const d = l - S.hero.lvl; return d <= -5 ? '#9a9677' : d >= 5 ? '#ff5a4a' : d >= 3 ? '#f0a040' : '#f0e68c'; }
+// Health bar colour: green → yellow → red by the share of HP left.
+function hpColor(f) {
+  f = clamp(f, 0, 1);
+  const lerp = (a, b, t) => Math.round(a + (b - a) * t);
+  if (f >= 0.5) { const t = (1 - f) * 2; return `rgb(${lerp(122, 240, t)},${lerp(209, 208, t)},${lerp(74, 64, t)})`; }
+  const t = (0.5 - f) * 2; return `rgb(${lerp(240, 224, t)},${lerp(208, 72, t)},${lerp(64, 58, t)})`;
+}
 function draw(now) {
   const sp = (now - shake.t) / 260;
   const so = sp < 1 ? shake.mag * (1 - sp) : 0;
@@ -3707,7 +4239,10 @@ function drawScene(now) {
     if (b.blind > 0 && !D3) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
     if (b.windup) { ctx.font = '600 28px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText('!', sx + TILE / 2, sy + 12); ctx.fillStyle = '#ff4a3a'; ctx.fillText('!', sx + TILE / 2, sy + 12); }
     ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, sy + 4, TILE - 16, 8);
-    ctx.fillStyle = T.boss ? T.color : b.elite ? '#f0c040' : '#d4473a'; ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
+    ctx.fillStyle = hpColor(b.hp / Math.max(1, b.max)); ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
+    // Aggro marker: hostile enemies (attack on sight / already angry) show a red dot, passive ones a dim dot.
+    ctx.fillStyle = hostile(b) ? '#ff5a4a' : 'rgba(180,176,150,.55)';
+    ctx.beginPath(); ctx.arc(sx + TILE - 8, sy + 2, hostile(b) ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
     const lv = textSprite(String(b.lvl), 15, lvlColor(b.lvl), 3); ctx.drawImage(lv, sx + 2, sy + 10);
     if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { if (D3) g3Flat(p.x + 0.5, p.y + 0.6, 1, 0.5, { col: [0.94, 0.9, 0.55, 0.45] }); else { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); } }
     if (hoverCell && hoverCell[0] === b.x - ox && hoverCell[1] === b.y - oy) hovered = b;
@@ -3742,6 +4277,12 @@ function drawScene(now) {
     ctx.strokeStyle = PETS[S.pet.type].color; ctx.lineWidth = 2; ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
     ctx.restore();
     }
+  }
+  // meta pet: small companion next to the hero
+  if (S.metaPet && META_PETS[S.metaPet]) {
+    const mp = META_PETS[S.metaPet];
+    if (D3) { anchor(hp0.x, hp0.y, { dx: -20, dy: -14, lift: 0.2 }); spr(sprites[mp.sprite], (TILE - 40) / 2, 26, 40, 40); B3 = null; }
+    else { ctx.save(); ctx.globalAlpha = 0.9; ctx.drawImage(sprites[mp.sprite], hx + 4, hy + TILE - 46, 40, 40); ctx.globalAlpha = 1; ctx.restore(); }
   }
   if (hoverCell) {
     const [vx, vy] = hoverCell, wx = ox + vx, wy = oy + vy;
@@ -3818,6 +4359,7 @@ function drawScene(now) {
   }
 }
 function drawIdle() {
+  if (!MAP || !W) return;
   ctx.imageSmoothingEnabled = true;
   for (let vy = 0; vy < VIEW; vy++) for (let vx = 0; vx < VIEW; vx++) {
     const wx = START.x - HALF + vx, wy = START.y - HALF + vy;
@@ -3968,17 +4510,32 @@ function buildFxIcon(clsId, sk) {
 const fxKey = (sk) => sk.icon || `fx_${S.cls}_${sk.id}`;
 
 // ---------- DOM rendering ----------
-let slotsFor = null;
+let slotsFor = null, editSlots = false, editFrom = null;
+function skillOrder() {
+  const n = skills().length;
+  const o = S.skillOrder && Array.isArray(S.skillOrder) && S.skillOrder.length === n && new Set(S.skillOrder).size === n ? S.skillOrder : skills().map((_, i) => i);
+  S.skillOrder = o;
+  return o;
+}
+const slotSkill = (slot) => skillOrder()[slot];
 function buildSlots() {
   const slots = $('slots'); slots.innerHTML = '';
-  skills().forEach((sk, i) => {
+  skillOrder().forEach((si, slot) => {
+    const sk = skills()[si];
     const b = document.createElement('button');
-    b.className = 'slot'; b.id = 'slot-' + i; b.type = 'button';
+    b.className = 'slot'; b.id = 'slot-' + slot; b.type = 'button'; b.dataset.slot = slot;
     b.setAttribute('aria-label', sk.name);
-    b.innerHTML = `<img src="${iconSrc[iconKey(sk)]}" alt=""><span class="key">${(i + 1) % 10}</span><span class="cd" hidden></span><span class="lock" hidden></span>`;
-    b.addEventListener('click', () => selectSkill(i));
-    b.addEventListener('mouseenter', () => { infoSkill = i; renderInfo(); });
-    b.addEventListener('focus', () => { infoSkill = i; renderInfo(); });
+    b.innerHTML = `<img src="${iconSrc[iconKey(sk)]}" alt=""><span class="key">${(slot + 1) % 10}</span><span class="cd" hidden></span><span class="lock" hidden></span>`;
+    b.addEventListener('click', () => {
+      if (editSlots) {
+        if (editFrom == null) { editFrom = slot; render(); return; }
+        if (editFrom === slot) { editFrom = null; render(); return; }
+        const o = skillOrder(); [o[editFrom], o[slot]] = [o[slot], o[editFrom]]; S.skillOrder = o; editFrom = null; buildSlots(); render(); return;
+      }
+      selectSkill(si);
+    });
+    b.addEventListener('mouseenter', () => { infoSkill = si; renderInfo(); });
+    b.addEventListener('focus', () => { infoSkill = si; renderInfo(); });
     slots.appendChild(b);
   });
   slotsFor = S.cls;
@@ -3986,7 +4543,7 @@ function buildSlots() {
 function render() {
   if (!S) { $('who').textContent = 'Выбор героя'; $('slots').innerHTML = ''; $('skillinfo').textContent = ''; $('log').innerHTML = ''; $('status').innerHTML = ''; slotsFor = null; renderPanel(); return; }
   const h = S.hero, c = cls(), rd = resDef();
-  $('who').textContent = `${S.name || c.name} · ${c.name.toLowerCase()} · ${h.lvl} ур.${S.reinc ? ` · реинкарнация ${S.reinc}` : ''}`;
+  $('who').textContent = `${S.title && TITLES[S.title] ? `«${TITLES[S.title]}» ` : ''}${S.name || c.name} · ${c.name.toLowerCase()} · ${h.lvl} ур.${S.reinc ? ` · реинкарнация ${S.reinc}` : ''} · ${difficulty().name.toLowerCase()} · сид ${S.seed}`;
   const mh = maxHp(), mr = resMax(), xn = xpNext(h.lvl);
   $('hpFill').style.width = `${100 * Math.max(0, h.hp) / mh}%`;
   $('shFill').style.width = h.shield > 0 ? `${Math.min(100, 100 * h.shield / mh)}%` : '0';
@@ -4020,14 +4577,15 @@ function render() {
   $('status').innerHTML = chips.join('');
 
   if (slotsFor !== S.cls) buildSlots();
-  skills().forEach((sk, i) => {
-    const b = $('slot-' + i), locked = h.lvl < sk.lvl;
+  skillOrder().forEach((i, slot) => {
+    const sk = skills()[i];
+    const b = $('slot-' + slot), locked = h.lvl < sk.lvl;
     b.classList.toggle('locked', locked);
     b.classList.toggle('nores', !locked && h.res < skillCost(sk));
-    b.classList.toggle('sel', targeting === i);
+    b.classList.toggle('sel', editSlots ? editFrom === slot : targeting === i);
     const cmb = !locked ? comboFor(sk) : null;
     b.classList.toggle('combo', !!cmb); b.title = cmb ? `Комбо «${cmb.name}»: ${cmb.text}` : '';
-    b.setAttribute('aria-pressed', targeting === i ? 'true' : 'false');
+    b.setAttribute('aria-pressed', (editSlots ? editFrom === slot : targeting === i) ? 'true' : 'false');
     const cd = b.querySelector('.cd'), lk = b.querySelector('.lock');
     cd.hidden = locked || h.cds[i] === 0; cd.textContent = Math.ceil(h.cds[i] * TICK / 1000);
     lk.hidden = !locked; lk.textContent = `ур.${sk.lvl}`;
@@ -4084,14 +4642,16 @@ function itemHtml(def) {
   const st = def.set && SET_BY_ID[def.set];
   const relicLine = def.relic ? `<span class="meta relicline">Реликвия подземелий: ${Object.entries(def.relic).map(([k, v]) => BONUS_TEXT(k, v)).join(', ')}. Не продаётся у торговцев и не создаётся.</span>` : '';
   const setLine = st ? `<span class="meta setline">Комплект «${esc(st.name)}» · надето ${setCounts()[st.id] || 0}/8</span>` : '';
-  const artLine = def.wildcard ? `<span class="meta runeline">Артефакт: считается за вещь любого комплекта. Можно надеть только один.</span>` : '';
+  const ae = def.artEffect && ARTIFACT_EFFECTS_BY_ID[def.artEffect];
+  const artLine = def.wildcard ? `<span class="meta runeline">Артефакт: считается за вещь любого комплекта. Можно надеть только один.${ae ? ` Аура «${esc(ae.name)}»: ${esc(ae.text)}.` : ''}</span>` : '';
   const asp = def.aspect && ASPECT_BY_ID[def.aspect];
   const aspLine = asp ? `<span class="meta aspline">✦ Аспект «${esc(asp.name)}»: ${esc(asp.text)}${asp.cls !== S.cls ? ` <i>(для класса «${esc(CLASSES[asp.cls].name)}»)</i>` : ''}</span>` : '';
   const wk = weaponKind(def), wkLine = wk ? `<span class="meta">${esc(WEAPON_NAME[wk] || wk)} · ${WEAPON_SPEED[wk] || 'обычное'}: ${WEAPON_TRAIT[wk] || ''}</span>` : '';
   const grow = def.slot && (def.kills || def.grow) ? `<span class="meta growline">Закалка ${def.grow ? ROMAN[def.grow - 1] : '—'}${(def.grow || 0) < GROW.length ? ` · ${def.kills || 0}/${GROW[def.grow || 0]} убийств` : ' · максимум'}</span>` : '';
   const cu = def.curse && CURSES[def.curse - 1], curseLine = cu ? `<span class="meta curseline">☠ Проклятие «${esc(cu.name)}»: ${esc(cu.text)}</span>` : '';
   const passLine = def.passive ? `<span class="meta runeline">Пассивно: ${Object.entries(def.passive).map(([k, v]) => BONUS_TEXT(k, v)).join(', ')}</span>` : '';
-  return `<span class="nm"><span class="q-${def.q} iname">${esc(def.name)}</span>${stars}<span class="meta">${tags.join(' · ')}${meta ? ' · ' + esc(meta) : ''}</span>${aspLine}${wkLine}${setLine}${relicLine}${passLine}${artLine}${curseLine}${grow}</span>`;
+  const procLine = def.proc ? `<span class="meta aspline">⚡ Эффект: ${esc(def.proc.text || 'срабатывает при ударе')}</span>` : '';
+  return `<span class="nm"><span class="q-${def.q} iname">${esc(def.name)}</span>${stars}<span class="meta">${tags.join(' · ')}${meta ? ' · ' + esc(meta) : ''}</span>${aspLine}${wkLine}${setLine}${relicLine}${passLine}${procLine}${artLine}${curseLine}${grow}</span>`;
 }
 function rewardLabel(q) {
   if (q.reward === 'class0') return ITEMS[cls().reward[0]].name;
@@ -4107,6 +4667,33 @@ function giveReward(q) {
   if (q.reward === 'legendary') return genItem(h.lvl, 'LEGENDARY', 'ARMS', CLASS_WEAPON[S.cls], 3);
   if (q.reward === 'mythical') return genItem(h.lvl, 'MYTHICAL', 'ARMS', CLASS_WEAPON[S.cls], 3);
   return genItem(h.lvl, weighted(REWARD_ODDS));
+}
+// Quest rewards: on turn-in the player picks one of three bonuses instead of a single fixed item.
+let qChoices = null;
+function qChoiceList() {
+  const q = curQuest(), h = S.hero;
+  if (qChoices && qChoices.i === S.quest.i && qChoices.q === q.title) return qChoices.opts;
+  const opts = [{ type: 'item', label: rewardLabel(q) }];
+  const ma = pick(['ore', 'bone', 'silk', 'herb']), mb = pick(['ore', 'bone', 'silk', 'herb'].filter((k) => k !== ma));
+  const nA = 3 + Math.floor(h.lvl / 7), nB = 2 + Math.floor(h.lvl / 7);
+  opts.push({ type: 'mats', mats: { [ma]: nA, [mb]: nB }, label: `${MATS[ma].name} ×${nA} + ${MATS[mb].name} ×${nB}` });
+  const g = qmoney(q) * 2, x = Math.round(qxp(q) / 2);
+  opts.push({ type: 'bonus', gold: g, xp: x, label: `${moneyText(g)} + ${x} опыта` });
+  qChoices = { i: S.quest.i, q: q.title, opts };
+  return opts;
+}
+function grantChoice(idx) {
+  const q = curQuest(), o = qChoiceList()[idx];
+  if (!o) return;
+  log(`Задание «${q.title}» сдано.`);
+  if (o.type === 'item') { const item = giveReward(q), d = idef(item); if (addItem(item)) log(`Получено: ${d.name} (${QUALITY[d.q].name}).`); else { const bk = loadBank(); bk.items.push(item); saveBank(bk); log(`Инвентарь полон: ${d.name} отправлен в банк.`); } }
+  else if (o.type === 'mats') { for (const [k, n] of Object.entries(o.mats)) { S.mats[k] = (S.mats[k] || 0) + n; log(`Получено: ${MATS[k].name} ×${n}.`); } }
+  else if (o.type === 'bonus') { S.money += o.gold; gainXp(o.xp); log(`Получено: ${moneyText(o.gold)} и ${o.xp} опыта.`); }
+  S.money += qmoney(q); SFX.play('coin'); log(`Награда: ${moneyText(qmoney(q))}.`);
+  gainXp(qxp(q));
+  if (q.repeat) S.quest = { i: S.quest.i, state: 'none', kills: 0, bounties: (S.quest.bounties || 0) + 1 };
+  else S.quest = { i: S.quest.i + 1, state: 'none', kills: 0, bounties: S.quest.bounties || 0 };
+  qChoices = null;
 }
 const qxp = (q) => Math.round(q.xp * (1 + 0.15 * (S.hero.lvl - 1)));
 // ---------- daily tasks ----------
@@ -4140,6 +4727,25 @@ function ensureDaily() {
   S.daily = { day: today, list, bonus: false, streak };
   return S.daily;
 }
+function rerollDaily() {
+  const D = ensureDaily();
+  if (D.bonus) { log('Все задания дня уже выполнены.'); return; }
+  if (D.rerolled) { log('Сегодня вы уже перебрасывали задания.'); return; }
+  const price = 200 + 30 * S.hero.lvl;
+  if (!pay(price)) return;
+  let seed = 0; for (const ch of D.day + S.id + 'reroll') seed = (seed * 31 + ch.charCodeAt(0)) | 0;
+  const r = mulberry32(seed >>> 0);
+  const done = D.list.filter((q) => q.done).map((q) => q.t);
+  const pool = Object.keys(DAILY_TYPES).filter((k) => DAILY_TYPES[k].ok() && !done.includes(k));
+  const fresh = [];
+  while (fresh.length < D.list.length - done.length && pool.length) {
+    const t = pool.splice(Math.floor(r() * pool.length), 1)[0], [lo, hi] = DAILY_TYPES[t].need;
+    fresh.push({ t, need: lo + Math.floor(r() * (hi - lo + 1)), have: 0, done: false });
+  }
+  D.list = [...D.list.filter((q) => q.done), ...fresh];
+  D.rerolled = true;
+  log('Задания дня переброшены.'); SFX.play('coin');
+}
 function dailyReward() {
   const l = S.hero.lvl, capped = l >= MAX_LVL;   // no xp at the level cap, so pay more gold instead
   return { xp: capped ? 0 : Math.round(xpNext(l) * 0.12), money: Math.round((60 + 35 * l) * (1 + l / 30) * (capped ? 1.5 : 1)) };
@@ -4165,7 +4771,7 @@ function dailyProgress(type, n = 1) {
     const it = genItem(l, weighted([['UNIQUE', 60], ['LEGENDARY', 33 + Math.min(20, D.streak * 2)], ['MYTHICAL', 4 + Math.min(10, D.streak)]]), null, null, Math.max(3, weighted(STAR_ODDS)));
     S.money += coins; S.mats.mark = (S.mats.mark || 0) + 2;
     log(`Все задания дня выполнены! Сундук дня: +${moneyText(coins)}, +2 знака вожака. Дней подряд: ${D.streak}${boost > 1 ? ` (награда ×${boost.toFixed(1)})` : ''}.`);
-    if (addItem(it)) log(`Сундук дня: ${idef(it).name} (${QUALITY[idef(it).q].name}).`); else log(`Инвентарь полон: ${idef(it).name} пропал.`);
+    if (addItem(it)) log(`Сундук дня: ${idef(it).name} (${QUALITY[idef(it).q].name}).`); else { const bk = loadBank(); bk.items.push(it); saveBank(bk); log(`Инвентарь полон: ${idef(it).name} отправлен в банк.`); }
     S.stats.dailyChests = (S.stats.dailyChests || 0) + 1;
   }
 }
@@ -4182,6 +4788,7 @@ function dailyHtml() {
   }
   html += '</div>';
   html += `<p class="empty">${D.bonus ? `Сундук дня получен. Дней подряд: ${D.streak}.` : `Выполните все три — получите сундук дня (вещь от уникальной, золото, 2 знака вожака).${D.streak ? ` Дней подряд: ${D.streak}, награда растёт до ×2.` : ' Делайте это каждый день: награда растёт с серией дней.'}`}</p>`;
+  html += `<div class="row-actions"><button class="btn small ghost" data-act="rerolldaily"${D.rerolled || D.bonus ? ' disabled' : ''}>Перебросить задания · ${fmtMoney(200 + 30 * S.hero.lvl)}</button></div>`;
   return html;
 }
 function reforgeRow(it, ref) {
@@ -4244,13 +4851,17 @@ function renderPanel() {
     html += '<h3>Надето</h3><div class="list">';
     for (const [slot, label] of Object.entries(BODY)) {
       const it = h.equip[slot];
-      const rn = it && h.runes && h.runes[it.uid];
+      const rnArr = it ? itemRunes(it) : [];
       let acts = it ? `<button class="btn small ghost" data-act="unequip" data-slot="${slot}">Снять</button>` : '';
       if (it && it.d && it.d.fx && Object.keys(it.d.fx).length) acts += `<button class="btn small ghost" data-act="reforge" data-ref="eq:${slot}">Перековать</button>`;
-      if (it && rn) acts += `<button class="btn small ghost" data-act="unsocket" data-slot="${slot}">Извлечь руну</button>`;
-      else if (it && socketingRune) acts += `<button class="btn small" data-act="socket" data-slot="${slot}">Вставить сюда</button>`;
+      if (it && it.d && QUAL_ORDER.indexOf(it.d.q) >= QUAL_ORDER.indexOf('LEGENDARY')) acts += `<button class="btn small ghost" data-act="reforgeaspect" data-ref="eq:${slot}">Аспект</button>`;
+      if (it && it.d && QUAL_ORDER.indexOf(it.d.q) >= QUAL_ORDER.indexOf('UNIQUE')) acts += `<button class="btn small ghost" data-act="reforgepassive" data-ref="eq:${slot}">Пассив</button>`;
+      if (it && it.d && it.d.curse) acts += `<button class="btn small warn" data-act="cleanse" data-ref="eq:${slot}">Снять проклятие · ${moneyText(cleansePrice(it.d))}</button>`;
+      if (it && rnArr.length) rnArr.forEach((r, ri) => { acts += `<button class="btn small ghost" data-act="unsocket" data-slot="${slot}" data-i="${ri}">Извлечь ${esc(runeName(r))}</button>`; });
+      if (it && socketingRune && rnArr.length < 3) acts += `<button class="btn small" data-act="socket" data-slot="${slot}">Вставить сюда</button>`;
+      const rw = it ? runewordOf(rnArr) : null;
       const namePart = it
-        ? `<span class="nm">${itemHtml(idef(it))}${rn ? `<span class="meta runeline">Руна: ${esc(runeName(rn))} · ${esc(runeText(rn))}</span>` : ''}</span>`
+        ? `<span class="nm">${itemHtml(idef(it))}${rnArr.length ? `<span class="meta runeline">Руны: ${rnArr.map((r) => esc(runeName(r))).join(', ')}</span>` : ''}${rw ? `<span class="meta aspline">Рунное слово: «${esc(rw.name)}» — ${esc(rw.text)}${rw.mult > 1 ? ` (тир ×${rw.mult})` : ''}</span>` : ''}</span>`
         : `<span class="nm"><span class="empty">пусто</span><span class="meta">${label}</span></span>`;
       html += `<div class="item">${namePart}<span class="acts">${acts}</span></div>`;
     }
@@ -4276,8 +4887,11 @@ function renderPanel() {
                    : d.heal || d.use ? `<button class="btn small" data-act="drink" data-uid="${it.uid}">Выпить</button>`
                    : d.rune ? `<button class="btn small" data-act="socketrune" data-uid="${it.uid}">Вставить</button>` : '';
         const nmHtml = d.slot ? itemHtml(d).replace(/<\/span>$/, compareHtml(it) + '</span>') : itemHtml(d);
+        const cl = it.d && it.d.curse ? `<button class="btn small warn" data-act="cleanse" data-uid="${it.uid}">Снять проклятие · ${moneyText(cleansePrice(it.d))}</button>` : '';
         const rf = it.d && it.d.fx && !d.unid && Object.keys(it.d.fx).length ? `<button class="btn small ghost" data-act="reforge" data-ref="${it.uid}">Перековать</button>` : '';
-        html += `<div class="item">${nmHtml}<span class="acts">${main}${rf}${d.slot ? `<button class="btn small ghost" data-act="salvage" data-uid="${it.uid}">Разобрать</button>` : ''}<button class="btn small ghost" data-act="drop" data-uid="${it.uid}">Выбросить</button></span></div>`;
+        const ra = d.slot && !d.unid && QUAL_ORDER.indexOf(d.q) >= QUAL_ORDER.indexOf('LEGENDARY') ? `<button class="btn small ghost" data-act="reforgeaspect" data-uid="${it.uid}">Аспект</button>` : '';
+        const rp = d.slot && !d.unid && QUAL_ORDER.indexOf(d.q) >= QUAL_ORDER.indexOf('UNIQUE') ? `<button class="btn small ghost" data-act="reforgepassive" data-uid="${it.uid}">Пассив</button>` : '';
+        html += `<div class="item">${nmHtml}<span class="acts">${main}${cl}${rf}${ra}${rp}${d.slot ? `<button class="btn small ghost" data-act="salvage" data-uid="${it.uid}">Разобрать</button>` : ''}<button class="btn small ghost" data-act="bankdeposit" data-uid="${it.uid}">В банк</button><button class="btn small ghost" data-act="drop" data-uid="${it.uid}">Выбросить</button></span></div>`;
         if (reforgeRef === String(it.uid)) html += reforgeRow(it, String(it.uid));
       }
       html += '</div>';
@@ -4326,8 +4940,17 @@ function renderPanel() {
     html += '</div><h3>Летопись</h3><div class="stats">';
     for (const [k, v] of [['Врагов убито', h.kills], ['Смертей', S.deaths], ['Ходов сделано', S.turn], ['Наград за головы', S.quest.bounties || 0], ['Лучшая находка', S.best ? `<span class="q-${S.best.q}">${esc(S.best.name)}</span>` : '—'], ['Исследовано', `${Math.round(100 * S.explored.reduce((a, b) => a + b, 0) / (N * N))}%`]]) html += `<span class="k">${k}</span><span class="v">${v}</span><span></span>`;
     html += '</div><h3>Реинкарнация</h3><p class="empty">Реинкарнация — возврат к 1 уровню с постоянными бонусами: +8% к характеристикам и урону и +2 очка талантов за каждую. Сейчас реинкарнаций: <b>' + (S.reinc || 0) + '</b>.</p>';
-    html += `<div class="row-actions"><button class="btn" data-act="reincarnate"${h.lvl >= MAX_LVL ? '' : ' disabled'}>Реинкарнировать (нужен ${MAX_LVL} ур.)</button></div>`;
-    html += `<div class="row-actions"><button class="btn small" data-act="toroster">Сменить или создать героя</button></div>`;
+    html += `<div class="row-actions"><button class="btn" data-act="reincarnate"${h.lvl >= MAX_LVL ? '' : ' disabled'}>Реинкарнировать (нужен ${MAX_LVL} ур.)</button><button class="btn ghost" data-act="eternity">Дерево вечности · ${eternityPoints()} очков</button></div>`;
+    html += '<h3>Сложность</h3><p class="empty">Меняет здоровье и урон врагов, а также качество дропа. Не влияет на хардкор (смерть навсегда).</p>';
+    html += `<div class="gearbar">${Object.entries(DIFFICULTY).map(([id, d]) => `<button class="btn small ghost${S.diff === id ? ' on' : ''}" data-act="setdiff" data-d="${id}">${d.name}${d.hp > 1 ? ` (×${d.hp} HP / ×${d.dmg} урон / ×${d.drop} дроп)` : ''}</button>`).join('')}</div>`;
+    const ownTitles = Object.keys(TITLES).filter((id) => loadTitles()[id]);
+    html += '<h3>Титул</h3><p class="empty">Титулы открываются за достижения. Выбранный титул показывается рядом с именем.</p>';
+    html += `<div class="gearbar"><button class="btn small ghost${!S.title ? ' on' : ''}" data-act="settitle" data-t="">Без титула</button>${ownTitles.map((id) => `<button class="btn small ghost${S.title === id ? ' on' : ''}" data-act="settitle" data-t="${id}">${esc(TITLES[id])}</button>`).join('')}${ownTitles.length ? '' : ' <span class="meta">пока нет открытых титулов</span>'}</div>`;
+    html += '<h3>Мета-питомец</h3><p class="empty">Постоянный компаньон для любого класса. Открывается за достижения и реинкарнацию; элементаль покупается за золото.</p>';
+    html += `<div class="gearbar"><button class="btn small ghost${!S.metaPet ? ' on' : ''}" data-act="setmeta" data-p="">Без питомца</button>${Object.entries(META_PETS).map(([id, p]) => metaUnlocked(id) ? `<button class="btn small ghost${S.metaPet === id ? ' on' : ''}" data-act="setmeta" data-p="${id}">${esc(p.name)}</button>` : p.cost ? `<button class="btn small" data-act="buymetapet" data-p="${id}">${esc(p.name)} · ${fmtMoney(p.cost)}</button>` : `<span class="meta" title="${esc(p.desc)}">${esc(p.name)} — закрыт</span>`).join('')}</div>`;
+    html += '<h3>Сид мира</h3><p class="empty">Сид определяет карты и подземелья забега: один и тот же сид даёт один и тот же мир. При смене сида текущая локация пересоздаётся.</p>';
+    html += `<div class="namefield"><input id="seedInput" inputmode="numeric" value="${S.seed || 0}" placeholder="введите сид"><button class="btn small" data-act="seedset">Применить сид</button><button class="btn small ghost" data-act="seeddaily">Ежедневный забег</button></div>`;
+    html += `<div class="row-actions"><button class="btn small" data-act="toroster">Сменить или создать героя</button><button class="btn small ghost" data-act="bank">Общий банк</button></div>`;
   } else if (panel === 'tree') {
     const free = freePts();
     html += topBar('Таланты', `<span class="count">${h.lvl >= TALENT_LVL ? `свободно ${free}` : `с ${TALENT_LVL} ур.`}</span>`);
@@ -4360,6 +4983,11 @@ function renderPanel() {
       html += `<div class="item"><span class="nm"><span class="iname">${esc(r.name)}</span><span class="meta">${esc(desc)}</span><span class="meta">${needHtml(r.need)}</span></span>`
             + `<span class="acts"><button class="btn small" data-act="craft" data-r="${r.id}"${hasMats(r.need) ? '' : ' disabled'}>Создать</button></span></div>`;
     }
+    html += '</div><h3>Переплавка</h3><p class="empty">Обменяйте запас обычных материалов на более редкие.</p><div class="list">';
+    for (const t of TRANSMUTE) {
+      html += `<div class="item"><span class="nm"><span class="iname">${esc(t.desc)}</span><span class="meta">${needHtml(t.need)}</span></span>`
+            + `<span class="acts"><button class="btn small" data-act="transmute" data-r="${t.id}"${hasMats(t.need) ? '' : ' disabled'}>Переплавить</button></span></div>`;
+    }
     html += '</div><h3>Заточка</h3><p class="empty">Каждая звезда добавляет 15% ко всем числам вещи. Даже 5★ не догонят вещь на две редкости выше с 1★.</p><div class="list">';
     const cands = [...Object.entries(h.equip).map(([slot, it]) => ['eq:' + slot, it]), ...h.bags.flat().map((it) => [String(it.uid), it])].filter(([, it]) => it.d && it.d.slot);
     if (!cands.length) html += '<p class="empty">Нет вещей для заточки: точить можно только найденные или созданные вещи.</p>';
@@ -4380,6 +5008,10 @@ function renderPanel() {
       const pot = 30 + 18 * h.lvl;
       html += row('Зелье лечения', `лечит ${pot} HP`, potionPrice(), 'data-act="buypotion"');
       if (h.bags.length < MAX_BAGS) html += row('Дорожная сумка', `+${BAGCAP} мест в инвентаре · сумок ${h.bags.length}/${MAX_BAGS}`, bagPrice(), 'data-act="buybag"');
+      html += '</div><h3>Услуги</h3><div class="list">';
+      const rt = runeTierFor();
+      html += row('Азартная вещь', 'случайная вещь вашего уровня · качество по весам', gamblePrice(), 'data-act="gamble"');
+      html += row('Случайная руна', `руна ${RUNE_TIERS[rt - 1]} тира · тип случаен`, runeBuyPrice(rt), 'data-act="buyrune"');
       html += '</div><h3>Материалы</h3><div class="list">';
       for (const k of Object.keys(MATS).filter((k) => !MATS[k].rare)) html += row(esc(MATS[k].name), `у вас ${S.mats[k] || 0}`, matBuy(k), `data-act="buymat" data-k="${k}"`);
       const left = Math.max(0, 150 - (S.turn - S.shop.turn));
@@ -4406,6 +5038,46 @@ function renderPanel() {
       for (const k of owned) html += `<div class="item"><span class="nm"><span class="iname">${esc(MATS[k].name)} ×${S.mats[k]}</span><span class="meta">${fmtMoney(matSell(k))} за штуку${MATS[k].rare ? ' · нужен для особых рецептов' : ''}</span></span><span class="acts"><button class="btn small ghost" data-act="sellmat" data-k="${k}" data-n="1">Продать 1</button><button class="btn small ghost" data-act="sellmat" data-k="${k}" data-n="all">Все</button></span></div>`;
       html += '</div>';
     }
+  } else if (panel === 'eternity') {
+    const e = loadEternity();
+    html += topBar('Дерево вечности', `<span class="count">${e.points} очков</span>`);
+    html += '<p class="empty">Очки вечности даются за реинкарнацию и тратятся на постоянные мета-бонусы, общие для всех героев этого браузера.</p><div class="list">';
+    for (const n of ETERNITY) {
+      const r = e.ranks[n.id] || 0;
+      html += `<div class="item"><span class="nm"><span class="iname">${esc(n.name)}</span><span class="meta">${esc(n.desc)} · ранг ${r}/${n.max}</span></span>`
+            + `<span class="acts"><button class="btn small" data-act="eternitybuy" data-id="${n.id}"${e.points > 0 && r < n.max ? '' : ' disabled'}>+</button></span></div>`;
+    }
+    html += '</div>';
+  } else if (panel === 'log') {
+    html += topBar('Журнал боя');
+    html += `<div class="list">${FULL_LOG.slice().reverse().map((e) => `<div class="item"><span class="nm" style="color:${logColor(e.c)}">${esc(e.t)}</span></div>`).join('') || '<p class="empty">Пока пусто.</p>'}</div>`;
+  } else if (panel === 'codex') {
+    html += topBar('Кодекс');
+    html += '<h3>Стихийные реакции</h3><div class="list">'
+      + [['Мороз + огонь', 'таяние ×1,5'], ['Мороз + оружие', 'раскол ×1,6'], ['Огонь по горящему льду', 'пар: ослепляет'], ['Огонь по яду', 'взрыв яда'], ['Свет по нежити', '×1,5'], ['Оружие по замёрзшему', '×1,3'], ['Оружие по кровоточащему', '+20%']].map(([a, b]) => `<div class="item"><span class="nm"><span class="iname">${a}</span><span class="meta">${b}</span></span></div>`).join('') + '</div>';
+    html += '<h3>Статусы</h3><div class="list">'
+      + [['Огонь', 'поджигает цель на 3 хода'], ['Мороз/оглушение', 'цель пропускает ходы'], ['Яд/кровотечение', 'урон каждый ход'], ['Паутина', 'не даёт сойти с места'], ['Слепота (пар)', 'враг бьёт мимо']].map(([a, b]) => `<div class="item"><span class="nm"><span class="iname">${a}</span><span class="meta">${b}</span></span></div>`).join('') + '</div>';
+    html += '<h3>Комбо</h3><div class="list">';
+    for (const c of COMBOS[S.cls] || []) html += `<div class="item"><span class="nm"><span class="iname">${esc(c.name)}</span><span class="meta">${esc(comboLine(c))} · ${esc(c.text)}</span></span></div>`;
+    html += '</div><h3>Модификаторы подземелий</h3><div class="list">';
+    for (const [id, m] of Object.entries(DMODS)) html += `<div class="item"><span class="nm"><span class="iname">${esc(m.name)}</span><span class="meta">${esc(m.text)}</span></span></div>`;
+    html += '</div>';
+  } else if (panel === 'settings') {
+    html += topBar('Настройки');
+    html += '<h3>Доступность</h3><div class="gearbar">';
+    html += `<button class="btn small ghost${OPTS.colorblind ? ' on' : ''}" data-act="setopt" data-k="colorblind" data-v="${OPTS.colorblind ? 0 : 1}">Режим для дальтоников: ${OPTS.colorblind ? 'вкл' : 'выкл'}</button>`;
+    html += `<span class="meta">масштаб:</span>${[0.8, 1, 1.2].map((s) => `<button class="btn small ghost${(OPTS.uiScale || 1) === s ? ' on' : ''}" data-act="setopt" data-k="uiScale" data-v="${s}">${s === 1 ? '100%' : s === 0.8 ? '80%' : '120%'}</button>`).join('')}`;
+    html += `<span class="meta">цифры урона:</span>${[1, 1.3, 1.6].map((s) => `<button class="btn small ghost${(OPTS.dmgScale || 1) === s ? ' on' : ''}" data-act="setopt" data-k="dmgScale" data-v="${s}">${s === 1 ? 'обычные' : s === 1.3 ? 'крупные' : 'огромные'}</button>`).join('')}`;
+    html += '</div>';
+  } else if (panel === 'bank') {
+    const b = loadBank();
+    html += topBar('Общий банк', `<span class="count">${fmtMoney(b.money)}</span>`);
+    html += '<p class="empty">Общий сундук для всех героев: предметы и золото, положенные одним героем, доступны любому другому.</p>';
+    html += '<h3>Золото</h3><div class="row-actions"><button class="btn small" data-act="bankgold" data-put="1">Положить всё золото</button><button class="btn small ghost" data-act="bankgold" data-put="0">Взять всё золото</button></div>';
+    html += '<h3>Предметы</h3><div class="list">';
+    if (!b.items.length) html += '<p class="empty">Банк пуст.</p>';
+    b.items.forEach((it, i) => { const d = idef(it); html += `<div class="item">${d.slot || d.heal || d.use || d.rune ? itemHtml(d) : `<span class="nm"><span class="iname q-${d.q}">${esc(d.name)}</span></span>`}<span class="acts"><button class="btn small" data-act="bankwithdraw" data-i="${i}">Взять</button></span></div>`; });
+    html += '</div>';
   } else if (panel === 'ach') {
     const got = ACH.filter(([id]) => S.ach[id]).length;
     html += topBar('Достижения', `<span class="count">${got}/${ACH.length}</span>`);
@@ -4432,13 +5104,14 @@ function renderPanel() {
     html += topBar('Арена');
     html += '<p class="quote">Бойцы со всей долины меряются силой. Победишь — заплачу, проиграешь — встанешь на ноги бесплатно.</p>';
     html += '<p>Соперник — случайный боец одного из восьми классов, вашего уровня или чуть выше при длинной серии. Награда растёт с серией побед, каждая третья победа подряд даёт знак вожака.</p>';
-    html += `<div class="stats"><span class="k">Побед</span><span class="v">${st.arenaWins || 0}</span><span></span><span class="k">Серия сейчас</span><span class="v">${st.arenaStreak || 0}</span><span></span><span class="k">Лучшая серия</span><span class="v">${st.arenaBest || 0}</span><span></span></div>`;
-    html += '<div class="row-actions"><button class="btn" data-act="enterarena">Вызвать бойца</button></div>';
+    html += `<div class="stats"><span class="k">Побед</span><span class="v">${st.arenaWins || 0}</span><span></span><span class="k">Серия сейчас</span><span class="v">${st.arenaStreak || 0}</span><span></span><span class="k">Лучшая серия</span><span class="v">${st.arenaBest || 0}</span><span></span><span class="k">Бесконечный рекорд</span><span class="v">${st.endlessBest || 0}</span><span></span></div>`;
+    html += '<div class="row-actions"><button class="btn" data-act="enterarena">Вызвать бойца</button><button class="btn ghost" data-act="enterendless">Бесконечный бой</button></div>';
   } else if (panel === 'inst') {
     const I = S.inst;
-    html += topBar(I && I.kind === 'arena' ? 'Выход с арены' : 'Выход из подземелья');
+    html += topBar(I && I.kind === 'arena' ? 'Выход с арены' : I && I.kind === 'endless' ? 'Выход из бесконечного боя' : 'Выход из подземелья');
     if (I && I.kind === 'dungeon') html += `<p>${I.done ? 'Подземелье пройдено.' : `${I.wave > I.waves ? 'Страж' : `Волна ${I.wave} из ${I.waves}`}. Осталось врагов: ${S.boars.filter((b) => b.alive).length}.`}</p>`;
     if (I && I.kind === 'arena') html += `<p>${I.done ? 'Бой выигран.' : 'Бой ещё идёт: выход засчитается как поражение.'}</p>`;
+    if (I && I.kind === 'endless') html += `<p>${I.done ? 'Бой окончен.' : `Волна ${I.wave + 1}. Рекорд: ${S.stats.endlessBest || 0}.`}</p>`;
     if (I && !I.done) html += '<p class="empty">Если выйти сейчас, прогресс пропадёт.</p>';
     html += '<div class="row-actions"><button class="btn" data-act="leaveinst">Выйти</button></div>';
   } else if (panel === 'quest') {
@@ -4456,6 +5129,11 @@ function renderPanel() {
       const q = BOUNTY;
       const state = S.quest.state === 'none' ? 'Доступно у трактирщика, повторяется' : S.quest.kills >= q.need ? 'Готово: вернитесь к трактирщику' : `${q.goal}: ${S.quest.kills} / ${q.need}`;
       html += `<div class="quest"><img src="${__SPR[questMark()]}" alt=""><div><div class="t">${esc(q.title)} · выполнено ${S.quest.bounties || 0} раз</div><div class="meta">${esc(state)}</div><div class="meta">Награда: ${qxp(q)} опыта, ${esc(rewardLabel(q))}</div></div></div>`;
+    }
+    const sq = curSide();
+    if (S.quest.i >= QUESTS.length) {
+      const st = S.side.state === 'none' ? 'Доступно у трактирщика' : S.side.have >= sq.need ? 'Готово: вернитесь к трактирщику' : `${sq.goal}: ${S.side.have || 0} / ${sq.need}`;
+      html += `<div class="quest"><img src="${__SPR[questMark()]}" alt=""><div><div class="t">${esc(sq.title)}</div><div class="meta">${esc(st)}</div><div class="meta">Награда: ${sq.xp} опыта, ${fmtMoney(sq.gold)}</div></div></div>`;
     }
   } else if (panel === 'map') {
     const bt = W.L.boss ? ETYPES[W.L.boss] : null;
@@ -4476,12 +5154,19 @@ function renderPanel() {
     const q = curQuest();
     let text, btns = '';
     if (S.quest.state === 'none') { text = q.offer; btns += '<button class="btn" data-act="take">Взять задание</button>'; }
-    else if (S.quest.kills >= q.need) { text = q.done; btns += '<button class="btn" data-act="turnin">Сдать задание</button>'; }
+    else if (S.quest.kills >= q.need) { text = q.done; const opts = qChoiceList(); btns += opts.map((o, i) => `<button class="btn" data-act="turninpick" data-opt="${i}">${esc(o.label)}</button>`).join(''); }
     else text = `${q.wait} Пока ${S.quest.kills} из ${q.need}.`;
     html += topBar(esc(NPC.name));
     html += `<p class="quote">${esc(text)}</p>`;
-    html += `<p><b>${esc(q.title)}.</b> ${esc(q.goal)}: ${q.need}. Награда: ${qxp(q)} опыта, ${fmtMoney(qmoney(q))} и ${esc(rewardLabel(q))}.</p>`;
+    html += `<p><b>${esc(q.title)}.</b> ${esc(q.goal)}: ${q.need}. ${S.quest.kills >= q.need ? 'Награда — выберите один из вариантов ниже (опыт и золото даются всегда).' : `Награда: ${qxp(q)} опыта, ${fmtMoney(qmoney(q))} и ${esc(rewardLabel(q))}.`}</p>`;
     html += `<div class="row-actions">${btns}<button class="btn ghost" data-act="rest">Отдохнуть у очага</button></div>`;
+    if (S.quest.i >= QUESTS.length) {
+      const sq = curSide();
+      html += '<p class="quote">Побочная работа:</p>';
+      if (S.side.state === 'none') { html += `<p><b>${esc(sq.title)}.</b> ${esc(sq.offer)} Награда: ${sq.xp} опыта, ${fmtMoney(sq.gold)}.</p><div class="row-actions"><button class="btn small" data-act="sidetake">Взять побочное задание</button></div>`; }
+      else if (S.side.have >= sq.need) { html += `<p><b>${esc(sq.title)}.</b> ${esc(sq.done)}</p><div class="row-actions"><button class="btn small" data-act="sideturnin">Сдать побочное задание</button></div>`; }
+      else html += `<p><b>${esc(sq.title)}.</b> ${sq.goal}: ${S.side.have || 0} / ${sq.need}.</p>`;
+    }
     html += '<p class="empty">Отдых полностью восстанавливает здоровье и ресурс и снимает яд. Стоит немного денег, а очаг остывает на 30 ходов.</p>';
   }
   el.innerHTML = html;
@@ -4532,11 +5217,25 @@ $('panel').addEventListener('click', (e) => {
   if (act === 'enterdng') { enterDungeon(dngTier); return; }
   if (act === 'dngtier') { dngTier = Number(b.dataset.t); renderPanel(); return; }
   if (act === 'enterarena') { enterArena(); return; }
+  if (act === 'enterendless') { enterEndless(); return; }
   if (act === 'leaveinst') { if (S.inst && S.inst.kind === 'arena' && !S.inst.done) S.stats.arenaStreak = 0; leaveInstance(); return; }
   if (act === 'toroster') { openPanel('roster'); return; }
+  if (act === 'bank') { openPanel('bank'); return; }
+  if (act === 'eternity') { openPanel('eternity'); return; }
+  if (act === 'eternitybuy') { buyEternity(b.dataset.id); return; }
+  if (act === 'bankdeposit') { bankDeposit(uid); return; }
+  if (act === 'bankwithdraw') { bankWithdraw(Number(b.dataset.i)); return; }
+  if (act === 'bankgold') { bankGold(b.dataset.put === '1'); return; }
   if (act === 'exportsaves') { exportSaves(); return; }
   if (act === 'importsaves') { importSaves(); return; }
   if (act === 'reincarnate') { reincarnate(); return; }
+  if (act === 'seedset') { const v = ($('seedInput') && $('seedInput').value) || ''; applyRunSeed(parseInt(v, 10)); return; }
+  if (act === 'setdiff') { S.diff = b.dataset.d; log(`Сложность: ${difficulty().name}.`); }
+  if (act === 'settitle') { S.title = b.dataset.t || null; log(S.title ? `Титул: «${TITLES[S.title]}».` : 'Титул снят.'); }
+  if (act === 'setmeta') { const id = b.dataset.p || null; if (id && !metaUnlocked(id)) return; S.metaPet = id; S.metaCd = 0; log(id ? `Мета-питомец: «${META_PETS[id].name}».` : 'Мета-питомец отпущен.'); }
+  if (act === 'buymetapet') { buyMetaPet(b.dataset.p); }
+  if (act === 'setopt') { const k = b.dataset.k, v = b.dataset.v === '0' ? false : b.dataset.v === '1' ? true : Number(b.dataset.v); OPTS[k] = v; saveOpts(); applyOpts(); }
+  if (act === 'seeddaily') { applyRunSeed(dailySeed()); return; }
   if (act === 'playchar') { playHero(b.dataset.id); return; }
   if (act === 'delchar') {
     const id = b.dataset.id;
@@ -4547,8 +5246,11 @@ $('panel').addEventListener('click', (e) => {
   const scroll = $('panel').scrollTop;
   if (act === 'equipbest') equipBest();
   else if (act === 'identify') identify(uid);
+  else if (act === 'cleanse') cleanse(b.dataset.ref || String(b.dataset.uid));
   else if (act === 'reforge') { reforgeRef = reforgeRef === b.dataset.ref ? null : b.dataset.ref; }
   else if (act === 'reforgek') reforge(b.dataset.ref, b.dataset.k);
+  else if (act === 'reforgeaspect') reforgeAspect(b.dataset.ref || String(b.dataset.uid));
+  else if (act === 'reforgepassive') reforgePassive(b.dataset.ref || String(b.dataset.uid));
   else if (act === 'merge') mergeItems(b.dataset.q);
   else if (act === 'kitsave') kitSave(Number(b.dataset.i));
   else if (act === 'kituse') kitUse(Number(b.dataset.i));
@@ -4560,22 +5262,25 @@ $('panel').addEventListener('click', (e) => {
   else if (act === 'salvage') salvage(uid);
   else if (act === 'socketrune') { socketingRune = uid; }
   else if (act === 'socket') { socketRune(socketingRune, b.dataset.slot); socketingRune = null; }
-  else if (act === 'unsocket') unsocketRune(b.dataset.slot);
+  else if (act === 'unsocket') unsocketRune(b.dataset.slot, Number(b.dataset.i || 0));
   else if (act === 'cancelsocket') socketingRune = null;
   else if (act === 'combinerunes') combineRunes(b.dataset.rtype, Number(b.dataset.rtier));
   else if (act === 'dropjunk') dropJunk();
   else if (act === 'craft') craft(b.dataset.r);
+  else if (act === 'transmute') transmute(b.dataset.r);
   else if (act === 'tab') { shopTab = b.dataset.t; }
   else if (act === 'buypotion') { if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(potionPrice())) { addItem(genPotion(S.hero.lvl)); log('Куплено: зелье лечения.'); } }
   else if (act === 'buybag') { if (S.hero.bags.length < MAX_BAGS && pay(bagPrice())) { S.hero.bags.push([]); log(`Куплена дорожная сумка: теперь ${invCap()} мест.`); } }
   else if (act === 'buymat') { const k = b.dataset.k; if (pay(matBuy(k))) { S.mats[k] = (S.mats[k] || 0) + 1; log(`Куплено: ${MATS[k].name}.`); } }
+  else if (act === 'gamble') { if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(gamblePrice())) { const it = genLootItem(S.hero.lvl, weighted(DROP_ODDS), weighted(STAR_ODDS)); const gd = idef(it); addItem(it); log(`Азарт: ${gd.name} (${QUALITY[gd.q].name}, ${gd.stars}★).`); SFX.play('coin'); } }
+  else if (act === 'buyrune') { const tier = runeTierFor(); if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(runeBuyPrice(tier))) { addItem(genRune(tier)); log(`Куплена случайная руна ${RUNE_TIERS[tier - 1]} тира.`); SFX.play('coin'); } }
   else if (act === 'buyitem') {
     const i = S.shop.items.findIndex((x) => x.uid === uid), it = S.shop.items[i];
     if (it && invCount() >= invCap()) log('Инвентарь полон.');
     else if (it && pay(buyPrice(it.d))) { S.shop.items.splice(i, 1); addItem(it); log(`Куплено: ${it.d.name}.`); }
   }
   else if (act === 'refresh') { if (pay(refreshPrice())) { S.shop = null; ensureShop(); log('Торговец выложил новый товар.'); } }
-  else if (act === 'sell') { returnRune(uid); const it = removeItem(uid); if (it) { const v = itemValue(idef(it)); S.money += v; SFX.play('coin'); log(`Продано: ${idef(it).name} за ${moneyText(v)}.`); } }
+  else if (act === 'sell') { const it = removeItem(uid); returnRune(uid); if (it) { const v = itemValue(idef(it)); S.money += v; SFX.play('coin'); log(`Продано: ${idef(it).name} за ${moneyText(v)}.`); } }
   else if (act === 'selljunk') {
     let sum = 0, n = 0;
     for (const bag of S.hero.bags) for (let i = bag.length - 1; i >= 0; i--) if (idef(bag[i]).q === 'TRASH') { sum += itemValue(idef(bag[i])); bag.splice(i, 1); n++; }
@@ -4591,17 +5296,11 @@ $('panel').addEventListener('click', (e) => {
   else if (act === 'drink') drink(uid);
   else if (act === 'talent') { raise(b.dataset.s, Number(b.dataset.i)); clampVit(); }
   else if (act === 'treset') { S.hero.talents = {}; clampVit(); log('Таланты сброшены, очки можно распределить заново.'); }
-  else if (act === 'take') { S.quest.state = 'active'; S.quest.kills = 0; log(`Новое задание: «${curQuest().title}».`); }
-  else if (act === 'turnin') {
-    const q = curQuest(), item = giveReward(q), d = idef(item);
-    log(`Задание «${q.title}» сдано.`);
-    if (addItem(item)) log(`Получено: ${d.name} (${QUALITY[d.q].name}).`);
-    else log(`Инвентарь полон: ${d.name} потерян.`);
-    S.money += qmoney(q); SFX.play('coin'); log(`Награда: ${moneyText(qmoney(q))}.`);
-    gainXp(qxp(q));
-    if (q.repeat) S.quest = { i: S.quest.i, state: 'none', kills: 0, bounties: (S.quest.bounties || 0) + 1 };
-    else S.quest = { i: S.quest.i + 1, state: 'none', kills: 0, bounties: S.quest.bounties || 0 };
-  }
+  else if (act === 'take') { S.quest.state = 'active'; S.quest.kills = 0; qChoices = null; log(`Новое задание: «${curQuest().title}».`); }
+  else if (act === 'sidetake') { S.side.state = 'active'; S.side.have = 0; log(`Побочное задание: «${curSide().title}».`); }
+  else if (act === 'sideturnin') { const sq = curSide(); if (S.side.have >= sq.need) { S.money += sq.gold; gainXp(sq.xp); S.side = { i: S.side.i + 1, state: 'none', have: 0 }; log(`Побочное задание «${sq.title}» сдано: +${moneyText(sq.gold)}, +${sq.xp} опыта.`); SFX.play('coin'); } }
+  else if (act === 'rerolldaily') { rerollDaily(); }
+  else if (act === 'turninpick') { grantChoice(Number(b.dataset.opt)); }
   else if (act === 'rest') {
     const cd = (S.restCd || 0) - S.turn;
     if (cd > 0) { log(`Очаг остыл: отдохнуть можно будет через ${cd} х.`); }
@@ -4619,7 +5318,9 @@ function syncAudioBtns() { $('sfxBtn').setAttribute('aria-pressed', String(OPTS.
 $('sfxBtn').addEventListener('click', () => { SFX.setSfx(!OPTS.sfx); syncAudioBtns(); });
 $('musBtn').addEventListener('click', () => { SFX.setMusic(!OPTS.music); syncAudioBtns(); });
 $('v3Btn').addEventListener('click', () => { g3SetMode(!G3.on); if (G3.on === false && OPTS.view3d === false && !G3.ok) log('3D недоступно на этом устройстве: оставлен 2D-вид.'); });
+$('orderBtn').addEventListener('click', () => { editSlots = !editSlots; editFrom = null; $('orderBtn').setAttribute('aria-pressed', String(editSlots)); if (editSlots) log('Режим порядка навыков: нажмите два слота, чтобы поменять их местами.'); });
 syncAudioBtns();
+applyOpts();
 // Browsers only allow sound after the player interacts with the page.
 document.addEventListener('pointerdown', () => SFX.unlock());
 document.addEventListener('keydown', () => SFX.unlock());
@@ -4652,7 +5353,7 @@ cv.addEventListener('mousemove', (e) => { hoverCell = cellFromEvent(e); });
 cv.addEventListener('mouseleave', () => { hoverCell = null; });
 const KEYS = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0], q: [-1, -1], e: [1, -1], z: [-1, 1], c: [1, 1],
                'ц': [0, -1], 'ы': [0, 1], 'ф': [-1, 0], 'в': [1, 0], 'й': [-1, -1], 'у': [1, -1], 'я': [-1, 1], 'с': [1, 1] };
-const PANEL_KEYS = { h: 'ach', 'р': 'ach', i: 'inv', 'ш': 'inv', p: 'char', 'з': 'char', t: 'tree', 'е': 'tree', k: 'craft', 'л': 'craft', j: 'quest', 'о': 'quest', m: 'map', 'ь': 'map' };
+const PANEL_KEYS = { h: 'ach', 'р': 'ach', i: 'inv', 'ш': 'inv', p: 'char', 'з': 'char', t: 'tree', 'е': 'tree', k: 'craft', 'л': 'craft', j: 'quest', 'о': 'quest', m: 'map', 'ь': 'map', l: 'log', 'д': 'log' };
 document.addEventListener('keydown', (e) => {
   if (!S || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target && e.target.tagName === 'INPUT') return;
@@ -4662,7 +5363,7 @@ document.addEventListener('keydown', (e) => {
   if (panel === 'pick' || panel === 'roster') return;
   if (PANEL_KEYS[k]) { e.preventDefault(); if (panel === PANEL_KEYS[k]) closePanel(); else openPanel(PANEL_KEYS[k]); return; }
   if (panel) return;
-  if (/^[0-9]$/.test(k)) { e.preventDefault(); const i = k === '0' ? 9 : Number(k) - 1; if (i < skills().length) selectSkill(i); return; }
+  if (/^[0-9]$/.test(k)) { e.preventDefault(); const slot = k === '0' ? 9 : Number(k) - 1; if (slot < skillOrder().length) selectSkill(slotSkill(slot)); return; }
   if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...viewMove(...KEYS[k])); } return; }
   if (G3.on && (k === '[' || k === 'х' || k === ']' || k === 'ъ')) { e.preventDefault(); g3Turn(k === '[' || k === 'х' ? -1 : 1); return; }
   if (k === ' ' || k === '.') { e.preventDefault(); wait(); }
@@ -4707,7 +5408,9 @@ function importSaves() {
         const st = migrate(st0); if (!st) continue; st.id = id;
         localStorage.setItem(CHAR_KEY(id), JSON.stringify(st)); r.chars[id] = heroMeta(st); n++;
       }
-      saveRoster(); renderPanel(); alert(`Импортировано героев: ${n}.`);
+      saveRoster();
+      if (S && S.id && data.heroes[S.id] && r.chars[S.id]) { const cur = S.id; S = null; playHero(cur); }
+      renderPanel(); alert(`Импортировано героев: ${n}.`);
     }).catch(() => alert('Не удалось прочитать файл сохранений.'));
   };
   inp.click();
@@ -4717,7 +5420,7 @@ function playHero(id) {
   if (S) save();
   const st = loadHero(id);
   if (!st) { log('Сохранение героя повреждено.'); delete roster().chars[id]; saveRoster(); renderPanel(); return; }
-  S = st; S.id = id; stopWalk(); targeting = null; infoSkill = null; slotsFor = null; fx.length = 0;
+  S = st; S.id = id; RUN_SEED = S.seed || randomSeed(); if (!S.seed) S.seed = RUN_SEED; stopWalk(); targeting = null; infoSkill = null; slotsFor = null; fx.length = 0;
   setWorld(S.loc); populate();
   log(`${S.name} возвращается в «${W.L.name}».`);
   panel = null; $('panel').hidden = true; save(); render();
@@ -4796,6 +5499,9 @@ async function start(data) {
     for (const [theme, color] of Object.entries(THEME_TINT)) for (const n of ['green', 'mountains', 'forest_0', 'grave']) sprites[`${n}~${theme}`] = tint(sprites[n], color);
     sprites.en_arachna = pixelCanvas(BEAST_PIX.spider.rows, { a: '#7a2a6a', b: '#2a0a24', c: '#ff7ad0', e: '#ffe04a' }, 32, 2, true);
     for (const [id, p] of Object.entries(BEAST_PIX)) sprites['en_' + id] = pixelCanvas(p.rows, p.pal, 32, 2, true);
+    sprites.en_thornbeast = tint(sprites.en_wolf, 'rgba(120,150,60,.5)');
+    sprites.en_blinker = tint(sprites.en_ghost, 'rgba(150,90,220,.5)');
+    sprites.en_frostwisp = tint(sprites.en_ghost, 'rgba(140,210,255,.55)');
     const dirs = ['back', 'forward', 'left', 'right'];
     for (const [id, look] of Object.entries(LOOKS)) for (const dir of dirs) {
       const key = `hero_${dir}_${id}`; sprites[key] = recolor(sprites['hero_' + dir], look);
@@ -4818,7 +5524,7 @@ async function start(data) {
   const restored = migrate(data && data.state);
   $('loading').remove();
   g3SetMode(OPTS.view3d !== false);
-  if (restored) { S = restored; setWorld(S.loc); populate(); render(); }
+  if (restored) { S = restored; RUN_SEED = S.seed || randomSeed(); if (!S.seed) S.seed = RUN_SEED; setWorld(S.loc); populate(); render(); }
   else { S = null; openPanel(Object.keys(roster().chars).length ? 'roster' : 'pick'); }
   requestAnimationFrame(loop);
 }

@@ -1,5 +1,5 @@
 // Offline cache for Alonar. The version changes with every build, so a new build replaces the old cache.
-const CACHE = 'alonar-2719723a91';
+const CACHE = 'alonar-1f1b93006c';
 const CORE = ["./", "index.html", "manifest.webmanifest", "icons/apple-touch-icon.png", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-512.png"];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
