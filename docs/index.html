@@ -120,6 +120,12 @@ button.chip { background: none; cursor: pointer; }
 .panel .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .quote { font-style: italic; color: var(--text); border-left: 2px solid var(--khaki-dim); padding-left: 10px; }
 
+.confirm-wrap { box-sizing: border-box; position: fixed; inset: 0; z-index: 60; background: rgba(10,9,7,.62); display: grid; place-items: center; padding: 12px; }
+.confirm { box-sizing: border-box; width: min(420px, 100%); background: linear-gradient(180deg, #2f2c26 0%, #262320 100%); border: 1px solid var(--khaki-dim); border-radius: var(--r-l, 10px); box-shadow: 0 12px 44px rgba(0,0,0,.6); padding: 14px 16px; }
+.confirm h3 { margin: 0 0 8px; color: var(--khaki); }
+.confirm p { margin: 0 0 8px; line-height: 1.4; }
+.confirm .row-actions { justify-content: flex-end; margin-top: 12px; }
+.confirm .btn { min-height: 44px; min-width: 120px; }
 .btn { font: 600 14px var(--f-display); background: var(--panel-2); color: var(--khaki); border: 1px solid var(--khaki-dim); padding: 6px 12px; cursor: pointer; letter-spacing: .02em; }
 .btn:hover { background: var(--line); }
 .btn:focus-visible { outline: 2px solid var(--khaki); outline-offset: 2px; }
@@ -3245,12 +3251,29 @@ function forgeRank(ref) {
 // Text of the warning for actions that destroy items or spend a lot; null = no confirmation needed.
 const valuable = (d) => d && d.slot && (QUAL_ORDER.indexOf(d.q) >= QUAL_ORDER.indexOf('LEGENDARY') || (d.stars || 1) >= 4 || d.set || d.named || d.wildcard || d.artEffect);
 function dangerText(act, b, uid) {
+  if (act === 'delchar') { const m = roster().chars[b.dataset.id]; return m ? `Удалить героя «${m.name}» (${CLASSES[m.cls] ? CLASSES[m.cls].name.toLowerCase() : ''}, ${m.lvl} ур.)?
+Его уровень, вещи и прогресс пропадут безвозвратно. Общий банк останется.` : null; }
   if (!S) return null;
-  if (act === 'reincarnate') return S.hero.lvl < MAX_LVL ? null : `Реинкарнация вернёт героя на 1 уровень и заберёт ВСЁ снаряжение, сумки, руны, ветку и питомца. Взамен: +8% к характеристикам и урону, +2 очка талантов и очки вечности.`;
-  if (act === 'reforgepassive') { const it = findAny(b.dataset.ref || String(b.dataset.uid)); return it ? `Пассив «${it.d.name}» сменится на случайный за ${moneyText(reforgePrice(it.d))}.` : null; }
-  if (act === 'reforgek') { const it = findAny(b.dataset.ref); return it ? `Перековка «${it.d.name}» стоит ${moneyText(reforgePrice(it.d))}.` : null; }
-  if (act === 'merge') { const pk = mergePick.map((u) => findItem(u)).filter(Boolean); const pool = b.dataset.q === 'pick' ? pk : mergePool(b.dataset.q); if (pool.length !== 3) return null; const lv = Math.max(...pool.map((it) => it.d.ilvl || it.d.req || 1)); return `Слияние (${moneyText(mergePrice(pool[0].d.q, lv))}) уничтожит: ${pool.map((it) => it.d.name).join(', ')}.`; }
-  if (act === 'salvage' || act === 'sell' || act === 'drop') { const it = findItem(uid), d = it && idef(it); if (!valuable(d)) return null; const verb = act === 'salvage' ? 'Разобрать' : act === 'sell' ? 'Продать' : 'Выбросить'; return `${verb} ценную вещь «${d.name}» (${QUALITY[d.q].name}, ${d.stars || 1}★)?`; }
+  const left = (price) => `\nЦена: ${moneyText(price)}. Останется: ${moneyText(Math.max(0, S.money - price))}.`;
+  if (act === 'reincarnate') return S.hero.lvl < MAX_LVL ? null : `Реинкарнация вернёт героя на 1 уровень и заберёт ВСЁ снаряжение, сумки, руны, ветку и питомца.\nВзамен: +8% к характеристикам и урону, +2 очка талантов и очки вечности.\nОтменить это нельзя.`;
+  if (act === 'reforgepassive') {
+    const it = findAny(b.dataset.ref || String(b.dataset.uid)); if (!it) return null;
+    const cur = Object.entries(it.d.passive || {}).map(([k, v]) => `${PASSIVES[k] ? PASSIVES[k].name : k} ${fmt(v)}`).join(', ');
+    return `Пассив «${it.d.name}» сменится на случайный.\nСейчас: ${cur || 'нет'}. Новый выпадет случайно, вернуть старый нельзя.` + left(reforgePrice(it.d));
+  }
+  if (act === 'reforgek') { const it = findAny(b.dataset.ref); return it ? `Перековка «${it.d.name}»: выбранное свойство получит новое случайное значение, старое не вернуть.` + left(reforgePrice(it.d)) : null; }
+  if (act === 'merge') {
+    const pk = mergePick.map((u) => findItem(u)).filter(Boolean); const pool = b.dataset.q === 'pick' ? pk : mergePool(b.dataset.q); if (pool.length !== 3) return null;
+    const lv = Math.max(...pool.map((it) => it.d.ilvl || it.d.req || 1)), nq = QUAL_ORDER[QUAL_ORDER.indexOf(pool[0].d.q) + 1];
+    return `Слияние уничтожит: ${pool.map((it) => `«${it.d.name}»`).join(', ')}.\nВзамен: одна вещь редкости «${QUALITY[nq].name}» из той же группы.` + left(mergePrice(pool[0].d.q, lv));
+  }
+  if (act === 'salvage' || act === 'sell' || act === 'drop') {
+    const it = findItem(uid), d = it && idef(it); if (!valuable(d)) return null;
+    const what = `«${d.name}» (${QUALITY[d.q].name}, ${d.stars || 1}★${d.set ? ', комплект' : ''}${d.aspect ? ', с аспектом' : ''})`;
+    if (act === 'salvage') return `Разобрать ценную вещь ${what}?\nПолучите: ${salvageYield(d).map(([m, n]) => `${MATS[m].name} ×${n}`).join(', ')}.${d.aspect ? '\nАспект сохранится в кодексе.' : ''}`;
+    if (act === 'sell') return `Продать ценную вещь ${what} за ${moneyText(sellValue(d))}?\nПоследние 6 проданных вещей можно выкупить у торговца.`;
+    return `Выбросить ценную вещь ${what}?\nОна исчезнет безвозвратно. Выгоднее продать или разобрать.`;
+  }
   return null;
 }
 // (8) Merge: three items of one rarity become one item of the next rarity.
@@ -5791,7 +5814,7 @@ function renderPanel() {
     for (const [id, m] of list) {
       const c = CLASSES[m.cls], here = S && S.id === id, L = LOC[m.loc] || LOCS[0];
       html += `<div class="item hero-row${here ? ' on' : ''}"><span class="nm hero-nm"><img class="portrait-sm" src="${iconSrc[`hero_back_${m.cls}`]}" alt=""><span><span class="iname">${esc(m.name)}${m.hardcore ? ' <span class="chip" style="color:var(--hp);border-color:var(--hp)">хардкор</span>' : ''}</span><span class="meta">${c ? c.name : ''} · ${m.lvl} ур. · ${esc(L.name)}${m.money != null ? ' · ' : ''}${m.money != null ? fmtMoney(m.money) : ''}</span><span class="meta">${here ? 'играет сейчас' : 'был в игре ' + new Date(m.updated).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></span></span>`
-            + `<span class="acts">${here ? '' : `<button class="btn small" data-act="playchar" data-id="${id}">Играть</button>`}<button class="btn small warn" data-act="delchar" data-id="${id}">${delArmed === id ? 'Точно удалить?' : 'Удалить'}</button></span></div>`;
+            + `<span class="acts">${here ? '' : `<button class="btn small" data-act="playchar" data-id="${id}">Играть</button>`}<button class="btn small warn" data-act="delchar" data-id="${id}">Удалить</button></span></div>`;
     }
     html += '</div>';
     html += list.length < MAX_HEROES ? '<div class="row-actions"><button class="btn" data-act="newchar">Создать героя</button></div>' : `<p class="empty">Не больше ${MAX_HEROES} героев. Удалите одного, чтобы создать нового.</p>`;
@@ -6249,9 +6272,27 @@ function drawMinimap() {
 }
 $('panel').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b || b.disabled) return;
+  panelAct(b);
+});
+// Confirmation dialog in the game's style (not the system confirm()): Enter confirms, Esc or a click outside cancels.
+let confirmPass = false;
+function askConfirm(text, onYes) {
+  closeConfirm();
+  const wrap = document.createElement('div'); wrap.id = 'confirmBox'; wrap.className = 'confirm-wrap';
+  wrap.innerHTML = `<div class="confirm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle"><h3 id="confirmTitle">Подтвердите действие</h3>${text.split('\n').map((t) => `<p>${esc(t)}</p>`).join('')}`
+    + '<div class="row-actions"><button class="btn ghost" data-c="no" type="button">Отмена</button><button class="btn warn" data-c="yes" type="button">Подтвердить</button></div></div>';
+  const done = (yes) => { closeConfirm(); if (yes) onYes(); };
+  wrap.addEventListener('click', (e) => { const c = e.target.closest('[data-c]'); if (c) done(c.dataset.c === 'yes'); else if (e.target === wrap) done(false); });
+  wrap.onkey = (e) => { if (e.key === 'Escape') done(false); else if (e.key === 'Enter') done(true); e.preventDefault(); e.stopImmediatePropagation(); };
+  addEventListener('keydown', wrap.onkey, true);
+  document.body.appendChild(wrap); SFX.play('door');
+  wrap.querySelector('[data-c="yes"]').focus();
+}
+function closeConfirm() { const w = $('confirmBox'); if (w) { removeEventListener('keydown', w.onkey, true); w.remove(); } }
+function panelAct(b) {
   const act = b.dataset.act, uid = Number(b.dataset.uid);
-  { const warn = dangerText(act, b, uid);
-    if (warn) { const key = act + ':' + (b.dataset.ref || b.dataset.uid || b.dataset.q || b.dataset.k || ''); if (confirmArm !== key || performance.now() - confirmT > 6000) { confirmArm = key; confirmT = performance.now(); log(`⚠ ${warn} Нажмите кнопку ещё раз, чтобы подтвердить.`); SFX.play('door'); render(); return; } confirmArm = null; } }
+  if (!confirmPass) { const warn = dangerText(act, b, uid);
+    if (warn) { askConfirm(warn, () => { confirmPass = true; try { panelAct(b); } finally { confirmPass = false; } }); return; } }
   if (act === 'pickcls') { draftCls = b.dataset.cls; draftSkin = 'classic'; renderPanel(); return; }
   if (act === 'pickskin') { draftSkin = b.dataset.skin; renderPanel(); return; }
   if (act === 'pick') {
@@ -6290,8 +6331,7 @@ $('panel').addEventListener('click', (e) => {
   if (act === 'playchar') { playHero(b.dataset.id); return; }
   if (act === 'delchar') {
     const id = b.dataset.id;
-    if (delArmed !== id) { delArmed = id; renderPanel(); return; }
-    delArmed = null; deleteHero(id); renderPanel(); return;
+    deleteHero(id); renderPanel(); return;
   }
   if (act === 'close') { closePanel(); return; }
   const scroll = $('panel').scrollTop;
@@ -6377,7 +6417,7 @@ $('panel').addEventListener('click', (e) => {
   }
 
   checkAch(); save(); render(); $('panel').scrollTop = scroll;
-});
+}
 $('panel').addEventListener('input', (e) => { if (e.target.id === 'heroName') draftName = e.target.value; });
 $('panel').addEventListener('change', (e) => { if (e.target.id === 'heroHardcore') draftHC = e.target.checked; else if (e.target.id === 'heroTest') draftTest = e.target.checked; });
 function syncAudioBtns() { $('sfxBtn').setAttribute('aria-pressed', String(OPTS.sfx)); $('musBtn').setAttribute('aria-pressed', String(OPTS.music)); }
@@ -6431,8 +6471,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- persistence ----------
-let draftHC = false, draftTest = false, confirmArm = null, confirmT = 0;
-let rosterCache = null, delArmed = null, draftName = '', socketingRune = null, draftCls = null, draftSkin = 'classic';
+let draftHC = false, draftTest = false;
+let rosterCache = null, draftName = '', socketingRune = null, draftCls = null, draftSkin = 'classic';
 // The hero list is shared by every open tab: each read merges in heroes other tabs saved, so one tab never wipes another's heroes.
 const rosterGone = new Set();
 function roster() {
@@ -6446,6 +6486,17 @@ function roster() {
   if (rosterCache.active == null && st && st.active && rosterCache.chars[st.active]) rosterCache.active = st.active;
   return rosterCache;
 }
+// Several tabs: another tab saved the hero list or deleted a hero. Merge instead of overwriting, forget deleted
+// heroes so this tab does not bring them back, and refresh the hero list if it is open.
+addEventListener('storage', (e) => {
+  if (!e.key) return;
+  const gone = e.key.startsWith('alonar-hero-') && e.newValue === null;
+  if (gone) {
+    const id = e.key.slice('alonar-hero-'.length); rosterGone.add(id); if (rosterCache) delete rosterCache.chars[id];
+    if (S && S.id === id) { S = null; openPanel('roster'); return; }   // the hero played here was deleted in another tab: stop saving it
+  }
+  if ((gone || e.key === ROSTER_KEY) && panel === 'roster') renderPanel();
+});
 function saveRoster() { try { localStorage.setItem(ROSTER_KEY, JSON.stringify(roster())); } catch (e) { /* storage unavailable */ } }
 function heroMeta(st) { return { name: st.name, cls: st.cls, lvl: st.hero.lvl, loc: st.loc || 'valley', money: st.money || 0, hardcore: !!st.hardcore, updated: Date.now() }; }
 function save() {
