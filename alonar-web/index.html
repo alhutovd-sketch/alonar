@@ -3170,11 +3170,14 @@ function heroLookQ() {
   const b = h.equip.BODY, q = b ? idef(b).q : null;
   return q && QLOOK[q] ? q : null;
 }
+// Each class has its own model rendered in Blender in the base hero palette (hero3d_<class>_<dir> sprite files);
+// class colours, skins and the armour-rarity tunic are recoloured from it.
+const heroBase = (cls, dir) => sprites[`hero3d_${cls}_${dir}`] || sprites['hero_' + dir];
 function heroSprite(dir) {
   if (S.skin && S.skin !== 'classic') { const k = `hero_${dir}_${S.cls}_${S.skin}`; if (sprites[k]) return sprites[k]; }
   const q = heroLookQ();
-  if (q) { const k = `hero_${dir}_${S.cls}_q${q}`; if (!sprites[k]) sprites[k] = recolor(sprites['hero_' + dir], { ...LOOKS[S.cls], tunic: QLOOK[q] }); return sprites[k]; }
-  return sprites[`hero_${dir}_${S.cls}`] || sprites['hero_' + dir];
+  if (q) { const k = `hero_${dir}_${S.cls}_q${q}`; if (!sprites[k]) sprites[k] = recolor(heroBase(S.cls, dir), { ...LOOKS[S.cls], tunic: QLOOK[q] }); return sprites[k]; }
+  return sprites[`hero_${dir}_${S.cls}`] || heroBase(S.cls, dir);
 }
 // (6) Unidentified gear and (7) cursed gear.
 const CURSES = [
@@ -5049,7 +5052,9 @@ function g3Voxel(img) {
   for (let k = 0; k < q.length; k += 2) { const i = q[k], j = q[k + 1], d = dist[j * W0 + i];
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + a, nj = j + b; if (on(ni, nj) && !dist[nj * W0 + ni]) { dist[nj * W0 + ni] = d + 1; q.push(ni, nj); } } }
   const DEP = [0, 1.1, 1.9, 2.6, 3.1, 3.5, 3.8];
-  const T = (i, j) => on(i, j) ? DEP[Math.min(6, dist[j * W0 + i])] : 0;
+  // Sprites larger than 40 px (detailed heroes, 80 px) keep the same body thickness in world units.
+  const ps = W0 / 40;
+  const T = (i, j) => on(i, j) ? DEP[Math.min(6, Math.ceil(dist[j * W0 + i] / ps))] * ps : 0;
   const v = [], hw = W0 / 2, grad = (y) => 0.84 + 0.2 * (y / H0);
   const quad = (a, b, cc, d, u0, v0, u1, v1, sh) => v.push(...a, u0, v0, sh * grad(a[1]), ...b, u1, v0, sh * grad(b[1]), ...cc, u1, v1, sh * grad(cc[1]), ...a, u0, v0, sh * grad(a[1]), ...cc, u1, v1, sh * grad(cc[1]), ...d, u0, v1, sh * grad(d[1]));
   for (let j = 0; j < H0; j++) {
@@ -5171,14 +5176,14 @@ function animHit(key) { if (!reduced) anim.hit.set(key, performance.now()); }
 const shadowImg = () => cached('shadow', 64, 20, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(32, 10, 2, 32, 10, 30); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.scale(1, 0.33); x.fillRect(0, 0, 64, 60); });
 function drawEnemySprite(b, sx, sy) {
   if (B3) g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); else ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
-  const T = ETYPES[b.type];
+  const T = ETYPES[b.type], bimg = sprites[`en_${b.type}_${enemyDir(b)}`] || sprites['en_' + b.type];
   if (b.type === 'champion') { drawTile(sprites[`hero_${enemyDir(b)}_${b.cls}`], sx, sy); return; }
-  if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; spr(sprites.en_ghost, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
+  if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; spr(bimg, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
   if (T.boss) {
-    const img = T.human ? sprites[`en_${b.type}_${enemyDir(b)}`] : sprites['en_' + b.type];
+    const img = bimg;
     spr(img, sx - 10, sy - 16, TILE + 20, TILE + 20);
   } else if (T.human) { if (b.elite) spr(sprites[`en_${b.type}_${enemyDir(b)}`], sx - 5, sy - 8, TILE + 10, TILE + 10); else drawTile(sprites[`en_${b.type}_${enemyDir(b)}`], sx, sy); }
-  else { const z = b.elite ? 84 : 72; spr(sprites['en_' + b.type], sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
+  else { const z = b.elite ? 84 : 72; spr(bimg, sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
 }
 function lvlColor(l) { const d = l - S.hero.lvl; return d <= -5 ? '#9a9677' : d >= 5 ? '#ff5a4a' : d >= 3 ? '#f0a040' : '#f0e68c'; }
 // Health bar colour: green → yellow → red by the share of HP left.
@@ -6931,9 +6936,12 @@ function tint(src, color) {
   x.globalCompositeOperation = 'source-atop'; x.fillStyle = color; x.fillRect(0, 0, c.width, c.height);
   return c;
 }
+// Enemies that have own sprites rendered from a 3D model in Blender (en3d_<id>_<dir> sprite files).
+const MODEL_BEASTS = ['boar', 'boss', 'frostboar', 'wolf', 'thornbeast', 'spider', 'arachna', 'snake', 'fungus', 'bat', 'golem', 'ghost', 'blinker', 'frostwisp'];
+const MODEL_ENEMIES = ['skeleton', 'bandit', 'cultist', 'shaman', 'shielder', 'dungeonkeeper', 'chief', 'darklord', 'lich', 'witch', 'firelord', 'colossus', 'dragonknight', 'abysslord', 'archdemon', 'eternalguard', 'astralguard'];
 async function start(data) {
   const names = ['green', 'mountains', 'forest_0', 'road_0_0', 'road_0_1', 'road_0_2', 'house_0', 'house_1', 'hero_back', 'hero_forward', 'hero_left', 'hero_right',
-    'boar', 'grave', 'img_1', 'quest_icon', 'quest_no_acc', 'point_1', 'point_2_quest', 'point_3_e', ...new Set(Object.values(CLASSES).flatMap((c) => c.skills.filter((s) => s.icon).map((s) => s.icon)))];
+    'boar', 'grave', 'img_1', 'quest_icon', 'quest_no_acc', 'point_1', 'point_2_quest', 'point_3_e', ...MODEL_ENEMIES.concat(MODEL_BEASTS).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `en3d_${id}_${d}`)), ...Object.keys(CLASSES).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `hero3d_${id}_${d}`)), ...new Set(Object.values(CLASSES).flatMap((c) => c.skills.filter((s) => s.icon).map((s) => s.icon)))];
   try {
     const imgs = await Promise.all(names.map(loadImg));
     names.forEach((n, i) => { sprites[n] = imgs[i]; iconSrc[n] = `sprites/${n}.png`; });
@@ -6950,16 +6958,20 @@ async function start(data) {
     sprites.en_frostwisp = tint(sprites.en_ghost, 'rgba(140,210,255,.55)');
     const dirs = ['back', 'forward', 'left', 'right'];
     for (const [id, look] of Object.entries(LOOKS)) for (const dir of dirs) {
-      const key = `hero_${dir}_${id}`; sprites[key] = recolor(sprites['hero_' + dir], look);
+      const key = `hero_${dir}_${id}`; sprites[key] = recolor(heroBase(id, dir), look);
       if (dir === 'back') iconSrc[key] = sprites[key].toDataURL();
       for (const [skinId, skin] of Object.entries(SKINS[id] || {})) {
         if (skinId === 'classic') continue;
         const skey = `hero_${dir}_${id}_${skinId}`;
-        sprites[skey] = recolor(sprites['hero_' + dir], { ...look, ...skin.look });
+        sprites[skey] = recolor(heroBase(id, dir), { ...look, ...skin.look });
         if (dir === 'back') iconSrc[skey] = sprites[skey].toDataURL();
       }
     }
     for (const [id, look] of Object.entries(ENEMY_LOOKS)) for (const dir of dirs) sprites[`en_${id}_${dir}`] = recolor(sprites['hero_' + dir], look);
+    // Enemies with their own model (rendered in Blender, 4 directions) replace the recoloured hero.
+    for (const id of MODEL_ENEMIES) for (const dir of dirs) sprites[`en_${id}_${dir}`] = sprites[`en3d_${id}_${dir}`];
+    // Beasts too: 4 directions, and the face-on view ('back') is their single sprite for pets, icons and the codex.
+    for (const id of MODEL_BEASTS) { for (const dir of dirs) sprites[`en_${id}_${dir}`] = sprites[`en3d_${id}_${dir}`]; sprites['en_' + id] = sprites[`en3d_${id}_back`]; }
     for (const [id, c] of Object.entries(CLASSES)) for (const sk of c.skills) {
       const key = `g_${id}_${sk.id}`, canvas = buildIcon(id, sk);
       sprites[key] = canvas; iconSrc[key] = canvas.toDataURL();
