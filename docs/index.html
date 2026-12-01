@@ -220,7 +220,7 @@ button.chip { background: none; cursor: pointer; }
 .tal.on { border-color: var(--khaki-dim); }
 .tal.locked { opacity: .5; }
 .specs, .loadout { display: grid; gap: 6px; margin-bottom: 10px; }
-.ico-sm { width: 20px; height: 20px; vertical-align: middle; image-rendering: pixelated; }
+.ico-sm { width: 22px; height: 22px; vertical-align: middle; image-rendering: auto; border-radius: 4px; }
 .tal b { font-size: 13px; }
 .tal .rk { font: 12px var(--f-mono); color: var(--khaki); }
 .tal .td { font-size: 12px; color: var(--muted); }
@@ -5498,7 +5498,129 @@ function iconFrame(x, accent) {
   x.fillStyle = hl; x.fillRect(6, 6, 52, 30);
 }
 function iconSeed(clsId, sk) { let h = 7; for (const ch of clsId + sk.id) h = (h * 31 + ch.charCodeAt(0)) | 0; return h >>> 0; }
+// ---------- smooth (vector) skill icons: drawn with canvas paths on a 128px canvas ----------
+// Each symbol is drawn in a 100x100 box. Parts: 'm' main colour, 'a' accent, 'd' dark detail, 'l' light/glow.
+const VEC_SYMBOLS = (() => {
+  const P = (d) => new Path2D(d);
+  const star = (cx, cy, n, r1, r2, rot = -Math.PI / 2) => { let d = ''; for (let i = 0; i < n * 2; i++) { const r = i % 2 ? r2 : r1, a = rot + i * Math.PI / n; d += `${i ? 'L' : 'M'}${cx + r * Math.cos(a)} ${cy + r * Math.sin(a)}`; } return P(d + 'Z'); };
+  const circle = (cx, cy, r) => { const p = new Path2D(); p.arc(cx, cy, r, 0, Math.PI * 2); return p; };
+  const ring = (cx, cy, r, w) => { const p = new Path2D(); p.arc(cx, cy, r, 0, Math.PI * 2); p.arc(cx, cy, r - w, 0, Math.PI * 2, true); return p; };
+  return {
+    SWORD: [['m', P('M78 12 L88 22 L44 66 L34 56 Z')], ['l', P('M80 15 L85 20 L45 60 L42 57 Z')], ['a', P('M24 52 L48 76 L43 81 L19 57 Z')], ['d', P('M30 64 L36 70 L22 84 L16 78 Z')], ['a', circle(15, 85, 6)]],
+    DAGGER: [['m', P('M70 20 L80 30 L48 62 L38 52 Z')], ['l', P('M72 23 L77 28 L47 58 L44 55 Z')], ['a', P('M30 50 L50 70 L45 75 L25 55 Z')], ['d', P('M36 62 L42 68 L28 82 L22 76 Z')]],
+    CROSS: [['m', P('M42 10 H58 V40 H88 V56 H58 V90 H42 V56 H12 V40 H42 Z')], ['l', P('M45 13 H50 V87 H45 Z')], ['a', circle(50, 48, 8)]],
+    STAR: [['m', star(50, 50, 8, 42, 16)], ['l', star(50, 50, 4, 26, 8)], ['a', circle(50, 50, 7)]],
+    SHOUT: [['m', P('M20 38 H36 L56 22 V78 L36 62 H20 Z')], ['a', P('M64 34 Q74 50 64 66 L60 62 Q67 50 60 38 Z')], ['a', P('M72 24 Q88 50 72 76 L68 72 Q81 50 68 28 Z')]],
+    SHIELD: [['m', P('M50 10 L84 22 V48 Q84 76 50 92 Q16 76 16 48 V22 Z')], ['d', P('M50 18 L76 28 V48 Q76 70 50 84 Z')], ['a', circle(50, 46, 9)], ['l', P('M22 26 L50 15 V20 L26 30 Z')]],
+    DROP: [['m', P('M50 8 Q78 46 78 64 A28 28 0 0 1 22 64 Q22 46 50 8 Z')], ['l', P('M36 58 Q34 70 44 78 Q32 74 32 62 Z')]],
+    HEART: [['m', P('M50 86 L16 52 A18 18 0 0 1 50 26 A18 18 0 0 1 84 52 Z')], ['l', P('M26 38 A10 10 0 0 1 42 32 Q32 34 28 46 Z')]],
+    HAMMER: [['d', P('M46 40 H56 V92 H46 Z')], ['m', P('M18 16 H82 V44 H18 Z')], ['l', P('M22 19 H78 V25 H22 Z')], ['a', P('M44 44 H58 V52 H44 Z')]],
+    SUN: [['a', star(50, 50, 12, 44, 30)], ['m', circle(50, 50, 24)], ['l', circle(43, 43, 9)]],
+    SKULL: [['m', P('M50 12 A32 30 0 0 1 82 44 Q82 60 70 66 V80 H30 V66 Q18 60 18 44 A32 30 0 0 1 50 12 Z')], ['d', circle(37, 46, 9)], ['d', circle(63, 46, 9)], ['d', P('M50 56 L56 66 H44 Z')], ['d', P('M38 72 H42 V80 H38 Z M48 72 H52 V80 H48 Z M58 72 H62 V80 H58 Z')]],
+    RING: [['m', ring(50, 58, 30, 10)], ['a', P('M50 8 L64 22 L50 36 L36 22 Z')], ['l', P('M50 12 L58 22 L50 22 Z')]],
+    ARROW: [['d', P('M20 78 L72 26 L76 30 L24 82 Z')], ['m', P('M68 16 L88 12 L84 32 Z')], ['a', P('M16 70 L26 80 L18 88 L10 86 L12 78 Z')]],
+    ARROWS: [['d', P('M14 70 L60 24 L63 27 L17 73 Z M30 84 L76 38 L79 41 L33 87 Z')], ['m', P('M56 14 L72 10 L68 26 Z M72 28 L88 24 L84 40 Z')], ['a', P('M10 64 L20 74 L12 80 L6 76 Z M26 78 L36 88 L28 94 L22 90 Z')]],
+    NET: [['m', ring(50, 50, 38, 6)], ['m', P('M14 48 H86 V53 H14 Z M48 14 H53 V86 H48 Z M26 24 L76 74 L72 78 L22 28 Z M76 26 L80 30 L28 80 L24 76 Z')]],
+    EYE: [['m', P('M8 50 Q50 10 92 50 Q50 90 8 50 Z')], ['a', circle(50, 50, 18)], ['d', circle(50, 50, 8)], ['l', circle(44, 44, 4)]],
+    BANDAGE: [['m', P('M14 34 Q14 26 22 26 H78 Q86 26 86 34 V66 Q86 74 78 74 H22 Q14 74 14 66 Z')], ['a', P('M44 34 H56 V44 H66 V56 H56 V66 H44 V56 H34 V44 H44 Z')], ['l', P('M20 30 H80 V35 H20 Z')]],
+    POISON: [['d', P('M40 10 H60 V18 H40 Z')], ['m', P('M42 18 H58 V36 Q80 46 80 66 A30 26 0 0 1 20 66 Q20 46 42 36 Z')], ['a', P('M24 62 Q50 52 76 62 A26 22 0 0 1 24 62 Z')], ['l', circle(40, 70, 4)], ['l', circle(56, 76, 3)]],
+    FIST: [['m', P('M22 40 Q22 28 34 28 H72 Q82 28 82 40 V62 Q82 84 58 86 H40 Q22 86 22 66 Z')], ['d', P('M40 28 V48 M54 28 V48 M68 28 V48')], ['a', P('M14 52 Q14 44 22 44 H34 V64 H22 Q14 64 14 56 Z')]],
+    THROW: [['m', star(50, 50, 4, 42, 12, -Math.PI / 4)], ['d', circle(50, 50, 7)], ['l', star(50, 50, 4, 26, 6, -Math.PI / 4)]],
+    WIND: [['m', P('M12 34 H62 A12 12 0 1 0 50 22 L44 20 A18 18 0 1 1 62 40 H12 Z')], ['a', P('M20 54 H74 A12 12 0 1 1 62 66 L56 68 A18 18 0 1 0 74 48 H20 Z')], ['l', P('M28 72 H58 V78 H28 Z')]],
+    FAN: [['m', P('M50 86 L14 30 A50 50 0 0 1 86 30 Z')], ['d', P('M50 86 L30 24 L34 22 Z M50 86 L50 18 L54 18 Z M50 86 L70 22 L74 24 Z')], ['a', circle(50, 84, 6)]],
+    BOW: [['m', P('M30 8 Q86 50 30 92 L26 86 Q74 50 26 14 Z')], ['l', P('M29 12 L31 88 L28 88 L26 12 Z')], ['d', P('M18 48 H80 V52 H18 Z')], ['a', P('M78 42 L92 50 L78 58 Z')]],
+    STAFF: [['d', P('M46 36 H54 V94 H46 Z')], ['a', P('M38 30 H62 V38 H38 Z')], ['m', circle(50, 20, 15)], ['l', circle(45, 15, 5)]],
+    MOON: [['m', P('M62 10 A40 40 0 1 0 90 66 A32 32 0 1 1 62 10 Z')], ['l', circle(70, 28, 3)], ['a', star(76, 76, 4, 8, 3)]],
+    CLAW: [['m', P('M24 14 Q48 44 40 88 L34 86 Q40 46 18 18 Z')], ['m', P('M46 10 Q70 44 62 90 L56 88 Q62 46 40 14 Z')], ['m', P('M68 14 Q90 44 84 84 L78 82 Q82 46 62 18 Z')]],
+    FLAME: [['m', P('M50 6 Q74 34 72 58 A22 22 0 0 1 28 58 Q26 40 42 28 Q42 42 50 46 Q56 30 50 6 Z')], ['a', P('M50 40 Q62 56 60 66 A10 10 0 0 1 40 66 Q40 56 50 40 Z')], ['l', P('M48 58 Q52 64 50 70 Q46 66 48 58 Z')]],
+    SNOW: [['m', P('M47 8 H53 V92 H47 Z')], ['m', P('M47 8 H53 V92 H47 Z')], ['a', P('M38 18 L50 30 L62 18 L58 14 L50 22 L42 14 Z M38 82 L50 70 L62 82 L58 86 L50 78 L42 86 Z')], ['l', circle(50, 50, 7)]],
+  };
+})();
+// Mage skills use painted sprites; give them matching vector symbols.
+const VEC_FOR_ICON = { knife_0: 'DAGGER', fire: 'FLAME', fire_flash: 'STAR', frost_ball: 'SNOW', frost_spear: 'ARROW', frost_shield: 'SHIELD', mind: 'EYE', pillar_of_fire: 'FLAME', strength_of_mind: 'SUN' };
+const vecKey = (sk) => (sk.icon && VEC_FOR_ICON[sk.icon]) || (VEC_SYMBOLS[sk.g] ? sk.g : 'STAR');
+function drawVecSymbol(x, key, size, cols, el) {
+  const parts = VEC_SYMBOLS[key] || VEC_SYMBOLS.STAR, k = size / 100;
+  x.save(); x.scale(k, k);
+  if (key === 'SNOW') { // snowflake: three rotated bars
+    for (let i = 0; i < 3; i++) { x.save(); x.translate(50, 50); x.rotate(i * Math.PI / 3); x.translate(-50, -50); paintParts(x, parts.slice(0, 1).concat(parts.slice(2, 3)), cols, el); x.restore(); }
+    paintParts(x, parts.slice(3), cols, el);
+  } else paintParts(x, parts, cols, el);
+  x.restore();
+}
+function paintParts(x, parts, cols, el) {
+  // glow behind the whole symbol
+  x.save(); x.shadowColor = el.glow; x.shadowBlur = 18; x.fillStyle = el.glow; x.globalAlpha = 0.55;
+  for (const [, p] of parts) x.fill(p, 'evenodd');
+  x.restore();
+  for (const [role, p] of parts) {
+    const base = role === 'a' ? cols.a : role === 'd' ? cols.d : role === 'l' ? cols.l : cols.m;
+    if (role === 'l') { x.save(); x.globalAlpha = 0.75; x.fillStyle = base; x.fill(p, 'evenodd'); x.restore(); continue; }
+    const gr = x.createLinearGradient(15, 10, 85, 90);
+    gr.addColorStop(0, shade(base, 0.45)); gr.addColorStop(0.5, base); gr.addColorStop(1, shade(base, -0.45));
+    x.fillStyle = gr; x.fill(p, 'evenodd');
+    x.lineWidth = 2.2; x.strokeStyle = 'rgba(10,8,6,.85)'; x.stroke(p);
+  }
+}
+function vecColors(p, el) {
+  // main: blend of the class colour and the element glow, so icons of one class still read by element
+  const mix = (h1, h2, t) => { const a = hexRgb(h1), b = hexRgb(h2); return '#' + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  return { m: mix(p.a || '#e0e0e0', el.glow, 0.55), a: mix(p.b || el.glow, el.glow, 0.3), d: shade(p.c || p.b || '#555555', -0.25), l: '#ffffff' };
+}
+// Corner badge that tells skills with the same symbol apart: what the skill does.
+function vecBadge(x, sk, el) {
+  const kind = sk.summon ? 'summon' : (sk.heal || sk.healPct) ? 'heal' : sk.shield ? 'shield' : sk.buff ? 'buff' : sk.aoe ? 'aoe' : sk.dot ? 'dot' : sk.stun ? 'stun' : null;
+  if (!kind) return;
+  const cx = 100, cy = 100, r = 17;
+  x.save();
+  x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2);
+  const g = x.createRadialGradient(cx - 5, cy - 6, 2, cx, cy, r); g.addColorStop(0, shade(el.glow, 0.35)); g.addColorStop(1, shade(el.bg, -0.2));
+  x.fillStyle = g; x.fill(); x.lineWidth = 3; x.strokeStyle = '#0c0a08'; x.stroke(); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,255,255,.55)'; x.stroke();
+  x.fillStyle = '#fff'; x.strokeStyle = '#fff'; x.lineWidth = 3.5; x.lineCap = 'round'; x.lineJoin = 'round';
+  x.translate(cx, cy);
+  const line = (pts) => { x.beginPath(); pts.forEach(([a, b], i) => (i ? x.lineTo(a, b) : x.moveTo(a, b))); x.stroke(); };
+  if (kind === 'heal') { line([[-8, 0], [8, 0]]); line([[0, -8], [0, 8]]); }
+  else if (kind === 'buff') { line([[0, 9], [0, -8]]); line([[-7, -1], [0, -8], [7, -1]]); }
+  else if (kind === 'shield') { x.beginPath(); x.moveTo(0, -9); x.lineTo(8, -5); x.lineTo(7, 3); x.quadraticCurveTo(4, 8, 0, 10); x.quadraticCurveTo(-4, 8, -7, 3); x.lineTo(-8, -5); x.closePath(); x.fill(); }
+  else if (kind === 'aoe') { x.lineWidth = 2.5; x.beginPath(); x.arc(0, 0, 9, 0, Math.PI * 2); x.stroke(); x.beginPath(); x.arc(0, 0, 4, 0, Math.PI * 2); x.fill(); }
+  else if (kind === 'dot') { x.beginPath(); x.moveTo(0, -10); x.quadraticCurveTo(8, 1, 7, 4); x.arc(0, 4, 7, 0, Math.PI); x.quadraticCurveTo(-8, 1, 0, -10); x.fill(); }
+  else if (kind === 'stun') { for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + i * 2 * Math.PI / 3; x.beginPath(); x.arc(Math.cos(a) * 5, Math.sin(a) * 5, 3.2, 0, Math.PI * 2); x.fill(); } }
+  else if (kind === 'summon') { x.beginPath(); x.arc(0, 3, 5.5, 0, Math.PI * 2); x.fill(); for (const [a, b] of [[-7, -4], [-2.5, -8], [2.5, -8], [7, -4]]) { x.beginPath(); x.arc(a, b, 2.6, 0, Math.PI * 2); x.fill(); } }
+  x.restore();
+}
+function buildVecIcon(clsId, sk, framed) {
+  const p = { ...PAL[clsId] || PAL.warrior, ...(sk.pal || {}) }, el = ELEM[skillElem(sk)], accent = p.c || p.b;
+  const S = framed ? 128 : 64, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d'); x.imageSmoothingEnabled = true;
+  if (framed) {
+    const r = 18, rr = (x0, y0, w, h, rad) => { const q = new Path2D(); q.roundRect(x0, y0, w, h, rad); return q; };
+    // background: deep element-tinted radial gradient
+    const bg = x.createRadialGradient(52, 44, 6, 64, 64, 90);
+    bg.addColorStop(0, shade(el.bg, 0.35)); bg.addColorStop(0.55, el.bg); bg.addColorStop(1, '#050403');
+    x.save(); x.clip(rr(4, 4, S - 8, S - 8, r)); x.fillStyle = bg; x.fillRect(0, 0, S, S);
+    const halo = x.createRadialGradient(64, 64, 4, 64, 64, 54); halo.addColorStop(0, el.glow + '66'); halo.addColorStop(1, el.glow + '00');
+    x.fillStyle = halo; x.fillRect(0, 0, S, S);
+    // soft sparks
+    const rnd = mulberry32(iconSeed(clsId, sk)); x.fillStyle = el.glow;
+    for (let i = 0; i < 10; i++) { x.globalAlpha = 0.15 + rnd() * 0.3; x.beginPath(); x.arc(10 + rnd() * 108, 10 + rnd() * 108, 1 + rnd() * 2, 0, Math.PI * 2); x.fill(); }
+    x.globalAlpha = 1;
+    x.translate(10, 10); drawVecSymbol(x, vecKey(sk), 108, vecColors(p, el), el); x.setTransform(1, 0, 0, 1, 0, 0);
+    vecBadge(x, sk, el);
+    // glossy top highlight
+    const gl = x.createLinearGradient(0, 6, 0, 62); gl.addColorStop(0, 'rgba(255,255,255,.22)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gl; x.fillRect(6, 6, S - 12, 56);
+    x.restore();
+    // metal frame with the class accent
+    const fr = x.createLinearGradient(0, 0, S, S); fr.addColorStop(0, '#d8d2bc'); fr.addColorStop(0.45, shade(accent, -0.1)); fr.addColorStop(1, '#2a261e');
+    x.lineWidth = 6; x.strokeStyle = fr; x.stroke(rr(4, 4, S - 8, S - 8, r));
+    x.lineWidth = 1.5; x.strokeStyle = 'rgba(0,0,0,.7)'; x.stroke(rr(8, 8, S - 16, S - 16, r - 4));
+    x.lineWidth = 1.5; x.strokeStyle = 'rgba(0,0,0,.8)'; x.stroke(rr(1.5, 1.5, S - 3, S - 3, r + 2));
+  } else {
+    x.translate(7, 7); drawVecSymbol(x, vecKey(sk), 50, vecColors(p, el), el);
+  }
+  return c;
+}
 function buildIcon(clsId, sk) {
+  if (typeof Path2D !== 'undefined') return buildVecIcon(clsId, sk, true);
   const p = { ...PAL[clsId] || PAL.warrior, ...(sk.pal || {}) }, el = ELEM[skillElem(sk)], accent = p.c || p.b;
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
@@ -5516,6 +5638,7 @@ function buildIcon(clsId, sk) {
   return c;
 }
 function buildFxIcon(clsId, sk) {
+  if (typeof Path2D !== 'undefined') return buildVecIcon(clsId, sk, false);
   const p = { ...PAL[clsId] || PAL.warrior, ...(sk.pal || {}) }, el = ELEM[skillElem(sk)];
   const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
   const { glyph, sil } = glyphLayers(sk, p); drawGlowing(x, glyph, sil, el.glow, 1.3);
