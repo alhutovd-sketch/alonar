@@ -76,7 +76,7 @@ h1 { margin: 0; font: 600 30px/1 var(--f-display); color: var(--khaki); letter-s
 .fill.xp { background: var(--xp); }
 .fill.shield { background: repeating-linear-gradient(90deg, var(--frost) 0 3px, transparent 3px 5px); opacity: .85; inset: 0 0 0 auto; }
 .num { font: 13px var(--f-mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.status { display: flex; flex-wrap: wrap; gap: 6px; min-height: 22px; }
+.status { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px; min-height: 50px; }
 .chip { font: 12px var(--f-mono); border: 1px solid var(--line); padding: 1px 6px; color: var(--muted); }
 .chip.buff { color: var(--khaki); border-color: var(--khaki-dim); }
 .chip.poison { color: var(--poison); border-color: color-mix(in srgb, var(--poison) 40%, transparent); }
@@ -101,6 +101,7 @@ button.chip { background: none; cursor: pointer; }
 .skillinfo { min-height: 4.2em; font-size: 13px; color: var(--muted); }
 .tframe { min-height: 38px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; border: 1px solid var(--line); background: var(--well); padding: 4px 8px; }
 .tframe.empty { color: var(--muted); justify-content: center; }
+.tframe.pframe { min-height: 0; margin-top: -2px; }
 .tframe .tf-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .tframe .tf-top b { color: var(--text); }
 .tframe .tf-bar { height: 6px; background: #2a2622; position: relative; }
@@ -357,6 +358,7 @@ details.help summary { border-radius: var(--r-s); }
   </div>
   <div class="status" id="status"></div>
   <div class="tframe" id="tframe" aria-live="off"></div>
+  <div class="tframe pframe" id="pframe" aria-live="off" hidden></div>
 
   <div class="slots" id="slots" role="toolbar" aria-label="Навыки"></div>
   <div class="skillinfo" id="skillinfo"></div>
@@ -4496,7 +4498,7 @@ function useSkillCore(i, wx, wy) {
   if (sk.target === 'enemy') {
     const b = boarAt(wx, wy);
     if (!b) { log('Выберите врага в пределах досягаемости.'); render(); return; }
-    if (cheb(b, h) > skillRange(sk)) { log(`Слишком далеко для «${sk.name}».`); render(); return; }
+    if (cheb(b, h) > skillRange(sk)) { targeting = null; curTarget = b.id; log(`Подхожу к цели для «${sk.name}».`); startWalk(b.x, b.y, 'attack', b.id, i); return; }
     targeting = null; stopWalk(); face(b); curTarget = b.id;
     fxDelay = shoot(h, b, sk); try { hitEnemy(b, sk); } finally { fxDelay = 0; }
   } else if (sk.target === 'cell') {
@@ -4563,7 +4565,7 @@ function selectSkill(i) {
   if (!canUse(i)) { targeting = null; return; }
   if (skills()[i].target === 'self') { useSkill(i); return; }
   { const sk = skills()[i]; if (!sk.blink) { const t = pickTarget(skillRange(sk)); if (t) { targeting = null; useSkill(i, t.x, t.y); return; }
-      const cur = targetBoar(); if (cur) log(`Цель слишком далеко для «${sk.name}»: подойдите или выберите врага на поле.`); } }
+      const cur = targetBoar(); if (cur && sk.target === 'enemy') { targeting = null; log(`Подхожу к цели для «${sk.name}».`); startWalk(cur.x, cur.y, 'attack', cur.id, i); return; } } }
   targeting = i; render();
 }
 
@@ -4589,7 +4591,8 @@ function findPath(sx, sy, tx, ty) {
 }
 function stopWalk() { walk = null; clearTimeout(walkTimer); }
 let bossWarnAt = 0;
-function startWalk(tx, ty, mode, bid) { stopWalk(); walk = { tx, ty, mode, bid, bossOk: performance.now() - bossWarnAt < 10000 }; stepWalk(); }
+// si: a skill to use once the target is in its range (auto-approach); without it 'attack' keeps hitting with the weapon.
+function startWalk(tx, ty, mode, bid, si) { stopWalk(); walk = { tx, ty, mode, bid, si, bossOk: performance.now() - bossWarnAt < 10000 }; stepWalk(); }
 function stepWalk() {
   if (!walk || !S) return;
   if (!heroCanAct() || panel) { walkTimer = setTimeout(stepWalk, Math.max(20, heroReady - performance.now() + 5)); return; }
@@ -4597,7 +4600,8 @@ function stepWalk() {
   if (walk.mode === 'attack') {
     const b = S.boars.find((x) => x.id === walk.bid && x.alive);
     if (!b) { stopWalk(); render(); return; }
-    if (cheb(b, h) <= weaponRange()) { const keep = walk; attack(b); if (S && keep.bid && S.boars.some((x) => x.id === keep.bid && x.alive)) { walk = keep; walkTimer = setTimeout(stepWalk, ACT_MS + 10); } else stopWalk(); return; }
+    if (walk.si != null && cheb(b, h) <= skillRange(skills()[walk.si])) { const si = walk.si; stopWalk(); useSkill(si, b.x, b.y); return; }
+    if (walk.si == null && cheb(b, h) <= weaponRange()) { const keep = walk; attack(b); if (S && keep.bid && S.boars.some((x) => x.id === keep.bid && x.alive)) { walk = keep; walkTimer = setTimeout(stepWalk, ACT_MS + 10); } else stopWalk(); return; }
     tx = b.x; ty = b.y;
   }
   if (walk.mode === 'talk') { const who = npcAt(walk.tx, walk.ty); if (who && cheb({ x: tx, y: ty }, h) <= 1) { stopWalk(); interact(who, tx, ty); return; } }
@@ -5530,7 +5534,6 @@ function render() {
   $('xpNum').textContent = h.lvl >= MAX_LVL ? `мастерство ${h.mlvl || 0}` : `${h.xp} / ${xn}`;
 
   const chips = [];
-  if (S.pet && S.pet.alive) { const P = PETS[S.pet.type]; chips.push(`<span class="chip" style="color:${P.color};border-color:${P.color}">${esc(P.name)} ${fmt(Math.max(0, S.pet.hp))}/${fmt(S.pet.max)}${S.pet.buff ? ` · +${S.pet.buff}%` : ''}</span>`); }
   if (h.shield > 0) chips.push(`<span class="chip frost">Щит ${h.shield} · ${h.shieldT} х.</span>`);
   if (h.dot) chips.push(`<span class="chip poison">Яд −${fmt(h.dot.dmg)} · ${h.dot.turns} х.</span>`);
   for (const b of h.buffs) chips.push(`<span class="chip buff">${esc(b.name)} · ${b.turns} х.</span>`);
@@ -5562,7 +5565,7 @@ function render() {
     cd.hidden = locked || h.cds[i] === 0; cd.textContent = Math.ceil(h.cds[i] * TICK / 1000);
     lk.hidden = !locked; lk.textContent = `ур.${sk.lvl}`;
   });
-  renderInfo(); renderTargetFrame();
+  renderInfo(); renderTargetFrame(); renderPetFrame();
 
   $('log').innerHTML = logLines().map((t) => `<div>${esc(t)}</div>`).join('');
   document.querySelectorAll('nav.menu button').forEach((b) => b.setAttribute('aria-pressed', panel === b.dataset.p ? 'true' : 'false'));
@@ -5593,6 +5596,20 @@ function renderTargetFrame() {
   el.innerHTML = `<div class="tf-top"><b>${esc(ename(b))}</b><span>${b.lvl} ур.${tag}</span><span class="num">${fmt(Math.max(0, b.hp))} / ${fmt(b.max)}</span></div>`
     + `<div class="tf-bar"><i style="width:${pct}%"></i>${sh ? `<u style="width:${sh}%"></u>` : ''}</div>`
     + `<div class="tf-st">${st.length ? st.join(' · ') : '&nbsp;'}</div>`;
+}
+// Pet frame under the target frame: name, health bar (enemies hit pets too), buffs and the bond.
+function renderPetFrame() {
+  const el = $('pframe'); if (!el) return;
+  const pt = S && S.pet && S.pet.alive ? S.pet : null;
+  el.hidden = !pt; if (!pt) return;
+  const P = PETS[pt.type], pct = Math.max(0, 100 * pt.hp / pt.max), st = [];
+  if (pt.buff) st.push(`<span style="color:#f0e68c">усилен +${pt.buff}%${pt.buffT ? ` · ${pt.buffT} х.` : ''}</span>`);
+  if (pt.bond) st.push(`<span style="color:#86c86e">узы ${pt.bond}%${pt.bondT ? ` · ${pt.bondT} х.` : ''}</span>`);
+  if (!pt.perm && pt.turns) st.push(`<span>исчезнет через ${pt.turns} х.</span>`);
+  if (pct < 30) st.push('<span style="color:#ff6b5b">ранен!</span>');
+  el.innerHTML = `<div class="tf-top"><b style="color:${P.color}">🐾 ${esc(P.name)}</b><span>${pt.lvl} ур.</span><span class="num">${fmt(Math.max(0, pt.hp))} / ${fmt(pt.max)}</span></div>`
+    + `<div class="tf-bar"><i style="width:${pct}%;background:${P.color}"></i></div>`
+    + (st.length ? `<div class="tf-st">${st.join(' · ')}</div>` : '');
 }
 // Which reactions a skill can trigger (shown in the skill tooltip).
 function reactionHint(sk) {
