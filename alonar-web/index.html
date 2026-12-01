@@ -187,6 +187,14 @@ button.chip { background: none; cursor: pointer; }
 .upcost { padding: 0 0 6px; border-bottom: 1px solid var(--line); margin-top: -4px; }
 .req-bad { color: var(--hp); }
 .cmp.up { color: #7ee0a0; }
+.itemcard { margin: 2px 0 8px; padding: 6px 8px; border: 1px solid var(--line, #3a3528); border-radius: 6px; background: rgba(0,0,0,.25); font-size: 12px; overflow-x: auto; }
+.itemcard table { border-collapse: collapse; width: 100%; margin-top: 4px; }
+.itemcard td, .itemcard th { padding: 2px 6px; text-align: right; white-space: nowrap; }
+.itemcard td:first-child { text-align: left; white-space: normal; }
+.itemcard th { color: var(--muted); font-weight: normal; }
+.itemcard .up { color: #7ee0a0; } .itemcard .down { color: #ff8a7a; }
+.invtabs { margin: 4px 0 8px; }
+.stackn { color: var(--muted); font-weight: normal; }
 .cmp.down { color: #e07a6a; }
 .cmp.same { color: var(--muted); }
 .aspline { color: #ffb84a; }
@@ -393,7 +401,7 @@ details.help summary { border-radius: var(--r-s); }
 'use strict';
 
 // ---------- constants ----------
-const N = 30, VIEW = 9, HALF = 4, TILE = 80, BAGS = 7, BAGCAP = 10, MAX_LVL = 60, TALENT_LVL = 10;
+const N = 30, VIEW = 9, HALF = 4, TILE = 80, BAGS = 7, BAGCAP = 10, MAX_LVL = 60, TALENT_LVL = 10, MAX_ILVL = 70;
 const G = 0, MT = 1, FO = 2, RH = 3, RV = 4, RX = 5, HS = 6, INN = 7;
 const PASSABLE = new Set([G, RH, RV, RX]);
 const ROADS = new Set([RH, RV, RX]);
@@ -1446,9 +1454,23 @@ function saveSkins(s) { try { localStorage.setItem(SKIN_KEY, JSON.stringify(s));
 const BANK_KEY = 'alonar-bank-v1';
 function loadBank() { try { const b = JSON.parse(localStorage.getItem(BANK_KEY)); return (b && b.items) ? b : { money: 0, items: [] }; } catch (e) { return { money: 0, items: [] }; } }
 function saveBank(b) { try { localStorage.setItem(BANK_KEY, JSON.stringify(b)); } catch (e) {} }
-function bankDeposit(uid) { const it = removeItem(uid); if (!it) return; returnRune(uid); const b = loadBank(); b.items.push(it); saveBank(b); log(`В банк: ${idef(it).name}.`); }
+const BANK_BASE = 40, BANK_TAB = 20, BANK_TAB_PRICE = [100000, 300000, 800000];
+const bankCap = (b) => BANK_BASE + BANK_TAB * (b.tabs || 0);
+function bankDeposit(uid) { const b0 = loadBank(); if (b0.items.length >= bankCap(b0)) { log(`Банк полон (${bankCap(b0)} мест): купите вкладку или заберите вещи.`); return; } const it = removeItem(uid); if (!it) return; returnRune(uid); const b = loadBank(); b.items.push(it); saveBank(b); log(`В банк: ${idef(it).name}.`); }
+function bankBuyTab() { const b = loadBank(), t = b.tabs || 0; if (t >= BANK_TAB_PRICE.length) return; if (!pay(BANK_TAB_PRICE[t])) return; b.tabs = t + 1; saveBank(b); log(`Куплена вкладка банка: теперь ${bankCap(b)} мест.`); }
 function bankWithdraw(i) { const b = loadBank(), it = b.items.splice(i, 1)[0]; if (!it) return; it.uid = S.uid++; if (addItem(it)) { saveBank(b); log(`Из банка: ${idef(it).name}.`); } else { b.items.push(it); saveBank(b); log('Инвентарь полон.'); } }
-function bankGold(put) { const b = loadBank(); if (put) { b.money += S.money; S.money = 0; log(`В банк положено всё золото.`); } else { S.money += b.money; b.money = 0; log(`Из банка взято всё золото.`); } saveBank(b); SFX.play('coin'); }
+// Gold is kept per depositor: a hero takes back their own gold freely, gold of other heroes costs a 10% transfer fee.
+function bankGold(put) {
+  const b = loadBank(); b.own = b.own || {};
+  const known = Object.values(b.own).reduce((a, v) => a + v, 0); if (b.money > known) b.own._old = (b.own._old || 0) + b.money - known;
+  if (put) { b.money += S.money; b.own[S.id] = (b.own[S.id] || 0) + S.money; S.money = 0; log('В банк положено всё золото.'); }
+  else {
+    const mine = Math.min(b.own[S.id] || 0, b.money), other = b.money - mine, fee = Math.round(other * 0.1);
+    S.money += mine + other - fee; b.money = 0; b.own = {};
+    log(`Из банка взято всё золото${fee ? `: комиссия за перевод от других героев ${moneyText(fee)}` : ''}.`);
+  }
+  saveBank(b); SFX.play('coin');
+}
 function isSkinUnlocked(cls, id) { return id === 'classic' || !!loadSkins()[cls + ':' + id]; }
 function unlockSkin(cls, id) { const s = loadSkins(); if (!s[cls + ':' + id]) { s[cls + ':' + id] = 1; saveSkins(s); return true; } return false; }
 // ---------- titles: unlocked by achievements, stored in localStorage, chosen per hero ----------
@@ -1583,6 +1605,9 @@ const MATS = {
   starherb: { name: 'Звёздная трава', rare: 1, src: 'травничеством в дальних землях' },
   mithril: { name: 'Мифрил', rare: 1, src: 'горным делом в дальних землях' },
   venom: { name: 'Змеиный яд' },  spores: { name: 'Грибные споры' },
+  dust:    { name: 'Магическая пыль', rare: 1, sell: 20, src: 'разбором обычных, дорогих и редких вещей' },
+  essence: { name: 'Эссенция', rare: 1, sell: 250, src: 'разбором уникальных и легендарных вещей' },
+  radiant: { name: 'Сияющий осколок', rare: 1, sell: 2000, src: 'разбором мифических вещей и артефактов' },
 };
 const CRAFT_ODDS = [['NORMAL', 30], ['EXPENSIVE', 42], ['RARE', 22], ['UNIQUE', 6]];
 const ELITE_CRAFT_ODDS = [['RARE', 62], ['UNIQUE', 30], ['LEGENDARY', 8]];
@@ -1615,11 +1640,33 @@ const RECIPES = [
   { id: 'telepot', name: 'Свиток телепортации', need: { bone: 2, silk: 2 }, out: 'use', use: 'tele', desc: 'Мигнуть на случайную проходимую клетку рядом.' },
   { id: 'luckpot', name: 'Зелье удачи', need: { starherb: 1, herb: 3 }, out: 'use', use: 'luck', desc: '+шанс на лучший дроп на 30 ходов.' },
 ];
+// Trophy recipes: one per boss trophy, the player picks the slot. Legendary, 3★+, aspect of the current branch.
+// Item level = hero level, capped at boss level + 20 (early trophies give at most ~25), endgame trophies up to 61-63.
+const TROPHY_SLOTS = ['ARMS', 'HEAD', 'NECK', 'BACK', 'BODY', 'BELT', 'RING1', 'SHOES'];
+let _trophyR = null;
+const trophyRecipes = () => _trophyR || (_trophyR = LOCS.filter((l) => l.boss && ETYPES[l.boss] && ETYPES[l.boss].trophy).map((l) => {
+  const k = ETYPES[l.boss].trophy, late = l.bossLvl > MAX_LVL, mid = l.bossLvl > 25;
+  return { id: 'tr_' + k, trophy: k, boss: l.boss, cap: late ? l.bossLvl + 1 : l.bossLvl + 20, need: late ? { [k]: 2, mark: 6, radiant: 2 } : mid ? { [k]: 2, mark: 4, essence: 4 } : { [k]: 2, mark: 2, dust: 10 } };
+}));
+let trophySlot = {};
+function craftTrophy(id, slot) {
+  const r = trophyRecipes().find((x) => x.id === id), h = S.hero;
+  if (!r || !TROPHY_SLOTS.includes(slot)) return;
+  if (!hasMats(r.need)) { log('Не хватает материалов.'); return; }
+  if (invCount() >= invCap()) { log('Инвентарь полон: освободите место.'); return; }
+  const lvl = Math.min(r.cap, h.lvl >= MAX_LVL && r.cap > MAX_LVL ? r.cap : h.lvl);
+  const it = genItem(lvl, 'LEGENDARY', slot, slot === 'ARMS' ? CLASS_WEAPON[S.cls] : null, Math.max(3, weighted(STAR_ODDS)));
+  const mine = (ASPECTS[S.cls] || []).filter((a) => a.spec && a.spec === h.spec);
+  const asp = mine.length ? pick(mine).id : rollAspectId();
+  if (asp) { it.d.aspect = asp; it.d.aspR = rollAspR('LEGENDARY'); }
+  it.d.crafted = 1; payMats(r.need); addItem(it); S.stats.crafted = (S.stats.crafted || 0) + 1; dailyProgress('craft'); SFX.play('craft');
+  log(`Создано по рецепту трофея: ${it.d.name} (${QUALITY[it.d.q].name}, ${it.d.stars}★, ур. предмета ${it.d.ilvl}).`);
+  if (!S.best || QUAL_ORDER.indexOf('LEGENDARY') > QUAL_ORDER.indexOf(S.best.q)) S.best = { name: it.d.name, q: 'LEGENDARY' };
+}
 // ---------- transmutation: turn a stockpile of common materials into rarer ones ----------
 const TRANSMUTE = [
   { id: 't_bone_ore', need: { bone: 5 }, out: 'ore', n: 1, desc: '5 костей → 1 руда' },
   { id: 't_herb_silk', need: { herb: 5 }, out: 'silk', n: 1, desc: '5 трав → 1 шёлк' },
-  { id: 't_ore_mark', need: { ore: 5 }, out: 'mark', n: 1, desc: '5 руды → 1 знак вожака' },
   { id: 't_silk_starherb', need: { silk: 5 }, out: 'starherb', n: 1, desc: '5 шёлка → 1 звёздная трава' },
   { id: 't_herb_starherb', need: { herb: 8 }, out: 'starherb', n: 1, desc: '8 трав → 1 звёздная трава' },
   { id: 't_coins_ore', need: { coins: 6 }, out: 'ore', n: 1, desc: '6 монет → 1 руда' },
@@ -1662,7 +1709,16 @@ const BONUS_TEXT = (k, v) => {
   return { crit: `+${v}% к шансу крита`, dodge: `+${v}% к уклонению`, armor: `+${v}% брони`, hp: `+${v}% здоровья`, regen: `+${v} к восстановлению ресурса за ход`, lifesteal: `${v}% урона лечит вас`, cost: `−${v}% стоимости навыков`, heal: `+${v}% к лечению и щитам`, thorns: `${v}% полученного урона возвращается врагу`, critDmg: `+${v}% к урону крита` }[k] || k;
 };
 // Sharpening adds one star (+6%) for materials; the price grows with each star.
-const upgradeCost = (stars) => stars >= 4 ? { bone: 6, coins: 6, ore: 3, mark: 1 } : stars >= 3 ? { bone: 6, coins: 6, ore: 2 } : { bone: 2 * stars, coins: 2 * stars };
+// Sharpening: common materials + the rarity's magic tier (dust / essence / radiant) + leader marks for 3★+ legendaries, plus gold.
+function upgradeCost(d, stars) {
+  const qi = Math.max(1, QUAL_ORDER.indexOf(d.q)), c = { coins: 2 * stars, bone: stars };
+  if (qi >= 6) c.radiant = Math.ceil(stars / 2);
+  else if (qi >= 4) c.essence = stars + (qi - 4);
+  else c.dust = Math.ceil(stars * (1 + qi / 3));
+  if (stars >= 3 && qi >= 5) c.mark = stars - 2;
+  return c;
+}
+const upgradeGold = (d, stars) => Math.round((40 + 12 * (d.ilvl || d.req || 1)) * QUALITY[d.q].mult * stars);
 const FORGED_ODDS = [['EXPENSIVE', 40], ['RARE', 40], ['UNIQUE', 15], ['LEGENDARY', 5]];
 const ENEMY_COUNT = 18;
 
@@ -2160,7 +2216,7 @@ function tierSpec(landId, t) {
     extra: Math.floor(k / 3),                    // extra items in the chest
   };
 }
-const tierOdds = (sp) => sp.tier <= 1 ? BOSS_ODDS : [['RARE', Math.max(5, 40 - 5 * sp.tier)], ['UNIQUE', 35], ['LEGENDARY', 20 + 3 * sp.tier], ['MYTHICAL', 5 + 2.5 * sp.tier + 3 * sp.mods.length]];
+const tierOdds = (sp) => sp.tier <= 1 ? BOSS_ODDS : [['RARE', Math.max(5, 40 - 5 * sp.tier)], ['UNIQUE', 35], ['LEGENDARY', 20 + 3 * sp.tier], ['MYTHICAL', 1 + 1.2 * sp.tier + 1.5 * sp.mods.length]];
 const inTier = (mod) => !!(S.inst && S.inst.kind === 'dungeon' && S.inst.mods && S.inst.mods.includes(mod));
 function enterDungeon(tier) {
   const land = W.L, h = S.hero;
@@ -2206,7 +2262,11 @@ function dungeonDone() {
   dailyProgress('dungeon'); if (I.tier >= 3) dailyProgress('tier');
   S.dcd[land.id] = S.turn + 60;
   const sp = I.sp || tierSpec(land.id, 1);
-  const lvl = Math.min(MAX_LVL, land.max + 1 + sp.lvl), loot = [genItem(lvl, weighted(tierOdds(sp)), null, null, Math.max(2 + Math.floor(sp.tier / 4), weighted(STAR_ODDS)))];
+  // Endgame lands (60+): item level is 60 + tier (61-70); the hero still needs level 60 at most.
+  const base = land.max + 1 + sp.lvl, lvl = base > MAX_LVL ? Math.min(MAX_ILVL, MAX_LVL + sp.tier) : base;
+  const pity = (S.stats.dryRuns || 0) >= 5;
+  const loot = [genItem(lvl, pity ? 'LEGENDARY' : weighted(tierOdds(sp)), null, null, Math.max(2 + Math.floor(sp.tier / 4), weighted(STAR_ODDS)))];
+  if (pity) log('Пять забегов без легендарки — эта гарантирована!');
   for (let i = 0; i < sp.extra; i++) loot.push(genItem(lvl, weighted(tierOdds(sp)), null, null, Math.max(2, weighted(STAR_ODDS))));
   if (sp.tier >= 8 && Math.random() < 0.04 * (sp.tier - 7)) loot.push(genArtifact(lvl));
   if (sp.tier > 1) {
@@ -2218,7 +2278,8 @@ function dungeonDone() {
   const firstClear = !(S.stats.dungeonLands && S.stats.dungeonLands[land.id]);
   if (firstClear) { S.stats.dungeonLands = S.stats.dungeonLands || {}; S.stats.dungeonLands[land.id] = 1; loot.push(genRelic(lvl)); log('Первый клир: гарантированная реликвия!'); }
   else if (Math.random() < 0.5) loot.push(genRelic(lvl));
-  const st = setFor(lvl); if (st && Math.random() < 0.4) loot.push(genSetItem(st, lvl));
+  const st = setFor(Math.min(lvl, MAX_LVL)); if (st && Math.random() < 0.4) loot.push(genSetItem(st, lvl));
+  S.stats.dryRuns = loot.some((it) => it.d && QUAL_ORDER.indexOf(it.d.q) >= QUAL_ORDER.indexOf('LEGENDARY')) ? 0 : (S.stats.dryRuns || 0) + 1;
   const rt = clamp(Math.floor(land.max / 10), 1, 5);
   loot.push(genRune(rt));
   if (Math.random() < 0.5) loot.push(genRune(Math.max(1, rt - 1)));
@@ -2266,6 +2327,7 @@ function endlessWave() {
 const ENDLESS_KEY = 'alonar-endless-v1';
 function endlessTop() { try { const t = JSON.parse(localStorage.getItem(ENDLESS_KEY)); return Array.isArray(t) ? t : []; } catch (e) { return []; } }
 function endlessRecord(wave) {
+  wave = Math.max(wave, S.stats.endlessBest || 0);   // the table shows the hero's best, including runs before the table existed
   const t = endlessTop().filter((r) => r.id !== S.id || r.wave > wave), mine = t.find((r) => r.id === S.id);
   if (mine) return;
   t.push({ id: S.id, name: S.name, cls: S.cls, spec: S.hero.spec || null, wave, at: Date.now() });
@@ -2597,12 +2659,12 @@ function affixSum(kind) {
   return Math.min(A.cap, v);
 }
 function genItem(ilvl, q, slot, kindForce, stars, buildStat) {
-  ilvl = clamp(Math.round(ilvl), 1, MAX_LVL);
+  ilvl = clamp(Math.round(ilvl), 1, MAX_ILVL);
   q = q || weighted(DROP_ODDS);
   stars = clamp(stars || weighted(STAR_ODDS), 1, 5);
   slot = slot || pick(['ARMS', 'ARMS', 'HEAD', 'NECK', 'BACK', 'BODY', 'BELT', 'RING1', 'RING2', 'SHOES']);
   const Q = QUALITY[q], tier = Math.min(3, Math.floor(ilvl / 15));
-  const d = { slot, q, req: ilvl, ilvl, fx: {}, stars };
+  const d = { slot, q, req: Math.min(ilvl, MAX_LVL), ilvl, fx: {}, stars };
   const m = (QPOW[q] || 1) * starMult(stars) / GEAR_NORM;
   let noun, nStats = Q.stats;
   const onBuild = !!buildStat || Math.random() < 0.6, main = buildStat || (onBuild ? buildMain() : pick(Object.keys(ATTR)));
@@ -2732,13 +2794,24 @@ function quickPotion() {
   if (!pots.length) { log('Зелий лечения нет: купите у торговца или сварите в ремесле.'); render(); return; }
   drink(pots[0].uid); render();
 }
-const potionCount = () => S ? S.hero.bags.flat().filter((it) => isPotion(idef(it))).length : 0;
+const potionCount = () => S ? S.hero.bags.flat().filter((it) => isPotion(idef(it))).reduce((a, it) => a + (it.n || 1), 0) : 0;
 
 // ---------- inventory (bags of 10, port of Inventory/Bag) ----------
 const invCount = () => S.hero.bags.reduce((s, b) => s + b.length, 0);
 const invCap = () => S.hero.bags.length * BAGCAP;
-function addItem(it) { for (const b of S.hero.bags) if (b.length < BAGCAP) { b.push(it); return true; } return false; }
-function removeItem(uid) { for (const b of S.hero.bags) { const i = b.findIndex((x) => x.uid === uid); if (i >= 0) return b.splice(i, 1)[0]; } return null; }
+// Potions and other consumables stack up to STACK per bag cell (it.n = count).
+const STACK = 20;
+const stackable = (it) => { const d = idef(it); return !!(d && !d.slot && !d.rune && !d.unid && (d.heal || d.use)); };
+const stackMate = (it) => { if (!stackable(it)) return null; const nm = idef(it).name, n = it.n || 1; for (const b of S.hero.bags) for (const x of b) if (x !== it && stackable(x) && idef(x).name === nm && (x.n || 1) + n <= STACK) return x; return null; };
+const canAdd = (it) => !!stackMate(it) || invCount() < invCap();
+function addItem(it) {
+  const m = stackMate(it); if (m) { m.n = (m.n || 1) + (it.n || 1); return true; }
+  for (const b of S.hero.bags) if (b.length < BAGCAP) { b.push(it); return true; } return false;
+}
+// one=true takes a single unit off a stack (drinking, selling one); otherwise the whole cell moves.
+function removeItem(uid, one) { for (const b of S.hero.bags) { const i = b.findIndex((x) => x.uid === uid); if (i >= 0) { const x = b[i]; if (one && (x.n || 1) > 1) { x.n--; return { ...x, n: 1, uid: S.uid++ }; } return b.splice(i, 1)[0]; } } return null; }
+// Merges loose potions of old saves into stacks.
+function stackBags() { const all = S.hero.bags.flat(); S.hero.bags = S.hero.bags.map(() => []); for (const it of all) if (!addItem(it)) S.hero.bags[S.hero.bags.length - 1].push(it); }
 function findItem(uid) { for (const b of S.hero.bags) { const it = b.find((x) => x.uid === uid); if (it) return it; } return null; }
 // ======================= equipment 2.0 =======================
 // (1) Aspects: legendary and better gear may carry an aspect that changes one skill of a class.
@@ -3161,25 +3234,39 @@ function dangerText(act, b, uid) {
   if (act === 'reincarnate') return S.hero.lvl < MAX_LVL ? null : `Реинкарнация вернёт героя на 1 уровень и заберёт ВСЁ снаряжение, сумки, руны, ветку и питомца. Взамен: +8% к характеристикам и урону, +2 очка талантов и очки вечности.`;
   if (act === 'reforgepassive') { const it = findAny(b.dataset.ref || String(b.dataset.uid)); return it ? `Пассив «${it.d.name}» сменится на случайный за ${moneyText(reforgePrice(it.d))}.` : null; }
   if (act === 'reforgek') { const it = findAny(b.dataset.ref); return it ? `Перековка «${it.d.name}» стоит ${moneyText(reforgePrice(it.d))}.` : null; }
-  if (act === 'merge') { const pk = mergePick.map((u) => findItem(u)).filter(Boolean); const pool = b.dataset.q === 'pick' ? pk : S.hero.bags.flat().filter((it) => mergeable(it) && it.d.q === b.dataset.q).sort((x, y) => itemValue(x.d) - itemValue(y.d)).slice(0, 3); return pool.length === 3 ? `Слияние уничтожит: ${pool.map((it) => it.d.name).join(', ')}.` : null; }
+  if (act === 'merge') { const pk = mergePick.map((u) => findItem(u)).filter(Boolean); const pool = b.dataset.q === 'pick' ? pk : mergePool(b.dataset.q); if (pool.length !== 3) return null; const lv = Math.max(...pool.map((it) => it.d.ilvl || it.d.req || 1)); return `Слияние (${moneyText(mergePrice(pool[0].d.q, lv))}) уничтожит: ${pool.map((it) => it.d.name).join(', ')}.`; }
   if (act === 'salvage' || act === 'sell' || act === 'drop') { const it = findItem(uid), d = it && idef(it); if (!valuable(d)) return null; const verb = act === 'salvage' ? 'Разобрать' : act === 'sell' ? 'Продать' : 'Выбросить'; return `${verb} ценную вещь «${d.name}» (${QUALITY[d.q].name}, ${d.stars || 1}★)?`; }
   return null;
 }
 // (8) Merge: three items of one rarity become one item of the next rarity.
 const MERGE_Q = ['NORMAL', 'EXPENSIVE', 'RARE', 'UNIQUE', 'LEGENDARY'];
-const mergeable = (it) => { const d = it.d; return !!(d && d.slot && !d.unid && !d.set && !d.relic && !d.wildcard && !d.rune && !d.curse && !d.named && !d.artEffect && !inKit(it.uid) && !itemRunes(it).length); };
+const mergeable = (it) => { const d = it.d; return !!(d && d.slot && !d.locked && !d.unid && !d.set && !d.relic && !d.wildcard && !d.rune && !d.curse && !d.named && !d.artEffect && !inKit(it.uid) && !itemRunes(it).length); };
 // Items saved in a gear kit (loadout) are protected from merge and bulk junk actions.
 const inKit = (uid) => (S.hero.kits || []).some((k) => k && Object.values(k).includes(uid));
 let mergePick = [];
+// Slot groups for merging: weapons, armour, jewellery. The result keeps the group (a random slot in it).
+const SLOT_GROUP = { ARMS: 'w', HEAD: 'a', BODY: 'a', SHOES: 'a', BELT: 'a', BACK: 'a', NECK: 'j', RING1: 'j', RING2: 'j' };
+const GROUP_NAME = { w: 'оружие', a: 'броня', j: 'украшения' };
+const mergePrice = (q, lvl) => Math.round((100 + 25 * lvl) * QUALITY[q].mult);
+// Three cheapest mergeable items of quality q from one slot group (the group with the cheapest trio).
+function mergePool(q) {
+  const all = S.hero.bags.flat().filter((it) => mergeable(it) && it.d.q === q).sort((a, b) => itemValue(a.d) - itemValue(b.d));
+  for (const it of all) { const g = SLOT_GROUP[it.d.slot], same = all.filter((x) => SLOT_GROUP[x.d.slot] === g); if (same.length >= 3) return same.slice(0, 3); }
+  return [];
+}
+const sameGroup = (pool) => pool.every((it) => SLOT_GROUP[it.d.slot] === SLOT_GROUP[pool[0].d.slot]);
 function mergeItems(q) {
   const picked = mergePick.map((u) => findItem(u)).filter((it) => it && mergeable(it));
-  const usePick = picked.length === 3 && picked.every((it) => it.d.q === picked[0].d.q);
+  const usePick = picked.length === 3 && picked.every((it) => it.d.q === picked[0].d.q) && sameGroup(picked);
   if (usePick) q = picked[0].d.q;
-  const pool = usePick ? picked : S.hero.bags.flat().filter((it) => mergeable(it) && it.d.q === q).sort((a, b) => itemValue(a.d) - itemValue(b.d)).slice(0, 3);
-  mergePick = [];
-  if (pool.length < 3 || !MERGE_Q.includes(q)) return;
+  const pool = usePick ? picked : mergePool(q);
+  if (pool.length < 3 || !MERGE_Q.includes(q)) { log('Для слияния нужны 3 вещи одной редкости из одной группы: оружие, броня или украшения.'); return; }
   const nq = QUAL_ORDER[QUAL_ORDER.indexOf(q) + 1], lvl = Math.max(...pool.map((it) => it.d.ilvl || it.d.req || 1));
-  const slot = pool[0].d.slot, kind = pool[0].d.kind || null, stars = Math.max(...pool.map((it) => it.d.stars || 1));
+  const price = mergePrice(q, lvl);
+  if (S.money < price) { log(`Слияние стоит ${moneyText(price)}.`); return; }
+  mergePick = []; S.money -= price;
+  const g = SLOT_GROUP[pool[0].d.slot], slot = g === 'w' ? 'ARMS' : pick(Object.keys(SLOT_GROUP).filter((sl) => SLOT_GROUP[sl] === g && sl !== 'RING2'));
+  const kind = g === 'w' ? pool[0].d.kind || null : null, stars = Math.max(...pool.map((it) => it.d.stars || 1));
   pool.forEach((it) => { removeItem(it.uid); returnRune(it.uid); });
   const ni = genItem(lvl, nq, slot, kind, stars); ni.d.crafted = 1; addItem(ni);
   S.stats.merged = (S.stats.merged || 0) + 1;
@@ -3199,18 +3286,25 @@ function kitUse(i) {
 }
 // (10) Loot filter: gear below the chosen rarity is salvaged into materials as it drops.
 const LOOT_FILTERS = [[0, 'выкл'], [2, 'обычные'], [3, 'обычные и дорогие'], [4, 'до редких включительно']];
+// Salvage gives the slot's common material plus a magic tier: dust (normal-rare), essence (unique-legendary), radiant shard (mythic+).
 function salvageYield(d) {
-  const n = Math.max(1, Math.round((QUAL_ORDER.indexOf(d.q) + 1) * (d.stars || 1) / 2));
+  const qi = QUAL_ORDER.indexOf(d.q), st = d.stars || 1;
+  const n = Math.max(1, Math.round((qi + 1) * st / 2));
   const mat = { ARMS: 'ore', BODY: 'ore', HEAD: 'ore', SHOES: 'hide', BELT: 'hide', BACK: 'hide', NECK: 'coins', RING1: 'coins', RING2: 'coins' }[d.slot];
-  return [mat, n];
+  const out = [[mat, n]];
+  if (qi >= 6) out.push(['radiant', 1 + (st >= 4 ? 1 : 0) + (qi >= 7 ? 1 : 0)]);
+  else if (qi >= 4) out.push(['essence', Math.max(1, Math.round(st / 2 + (qi - 4)))]);
+  else if (qi >= 1) out.push(['dust', Math.max(1, Math.round(qi * st / 2))]);
+  return out;
 }
+const gainYield = (ys) => { for (const [m, k] of ys) S.mats[m] = (S.mats[m] || 0) + k; return ys.map(([m, k]) => `${MATS[m].name} ×${k}`).join(', '); };
 // Every gear drop goes through here: auto-salvage by filter, otherwise maybe unidentified or cursed. true = consumed.
 function lootIn(it) {
   const d = it.d; if (!d || !d.slot || d.set || d.relic || d.wildcard || d.named) return false;
   const qi = QUAL_ORDER.indexOf(d.q);
   if (S.lootFilter && qi < S.lootFilter) {
-    const [mat, n] = salvageYield(d); if (d.aspect) learnAspect(d.aspect); S.mats[mat] = (S.mats[mat] || 0) + n; S.stats.autoSalvaged = (S.stats.autoSalvaged || 0) + 1;
-    log(`Авторазбор: ${d.name} (${QUALITY[d.q].name}) → ${MATS[mat].name} ×${n}.`); return true;
+    if (d.aspect) learnAspect(d.aspect); const txt = gainYield(salvageYield(d)); S.stats.autoSalvaged = (S.stats.autoSalvaged || 0) + 1;
+    log(`Авторазбор: ${d.name} (${QUALITY[d.q].name}) → ${txt}.`); return true;
   }
   if (qi >= QUAL_ORDER.indexOf('RARE') && Math.random() < 0.3) d.unid = 1;
   else if (qi >= QUAL_ORDER.indexOf('UNIQUE') && Math.random() < 0.03) d.curse = rint(1, CURSES.length);
@@ -3254,8 +3348,14 @@ function heroRatingRaw() {
   const ehp = maxHp() / (1 - armor() / 100) / (1 - dodgeChance() / 100);
   // Sustain: lifesteal heals part of the damage you deal; thorns return part of what you take.
   const sustain = 1 + Math.min(40, talentGlobal('lifesteal') + setSum('lifesteal')) / 100 + Math.min(60, talentGlobal('thorns') + setSum('thorns')) / 300;
-  return { hit, hp: maxHp(), armor: armor(), score: Math.sqrt(hit * ehp * sustain) };
+  // Branch role decides what matters: damage dealers weigh damage, tanks survival, healers healing power.
+  const role = specRole(), healPow = (10 + attr('SPI')) * (1 + (setSum('heal') + talentGlobal('heal')) / 100), surv = ehp * sustain;
+  const score = role === 'tank' ? Math.pow(hit, 0.3) * Math.pow(surv, 0.7) : role === 'heal' ? Math.pow(hit, 0.25) * Math.pow(surv, 0.35) * Math.pow(healPow * 40, 0.4) : Math.pow(hit, 0.6) * Math.pow(surv, 0.4);
+  return { hit, hp: maxHp(), armor: armor(), heal: healPow, score };
 }
+const SPEC_ROLE = { guardian: 'tank', defender: 'tank', warden: 'tank', lightbringer: 'heal', healer: 'heal', ascetic: 'heal' };
+const specRole = () => SPEC_ROLE[S.hero.spec] || 'dmg';
+const ROLE_NAME = { dmg: 'урон', tank: 'танк', heal: 'лечение' };
 function withEquip(slot, item, fn) {
   const eq = S.hero.equip, old = eq[slot];
   if (item) eq[slot] = item; else delete eq[slot];
@@ -3266,7 +3366,8 @@ function canWear(it) {
   if (d.wildcard) { const cur = Object.entries(S.hero.equip).find(([, e]) => idef(e).wildcard); if (cur && cur[0] !== d.slot) return false; }
   return true;
 }
-let ratingBase = null;   // set while the inventory panel renders, so every item compares against one base
+let ratingBase = null;
+let invTab = 'bags';   // set while the inventory panel renders, so every item compares against one base
 // For a ring: the slot it would replace — an empty ring slot, otherwise the ring that is worth less.
 function targetSlot(d) {
   if (d.slot !== 'RING1' && d.slot !== 'RING2') return d.slot;
@@ -3277,7 +3378,7 @@ function targetSlot(d) {
 function compareItem(it) {
   const base = ratingBase || heroRating(), d = idef(it);
   const next = withEquip(targetSlot(d), it, heroRating);
-  return { pct: (next.score / base.score - 1) * 100, hit: (next.hit / base.hit - 1) * 100, hp: next.hp - base.hp, armor: next.armor - base.armor };
+  return { pct: (next.score / base.score - 1) * 100, hit: (next.hit / base.hit - 1) * 100, hp: next.hp - base.hp, armor: next.armor - base.armor, heal: base.heal ? (next.heal / base.heal - 1) * 100 : 0 };
 }
 // Why an item compares the way it does: sets broken or advanced, duplicate or off-branch aspects.
 function compareNotes(d) {
@@ -3290,6 +3391,25 @@ function compareNotes(d) {
   else if (a && Object.entries(S.hero.equip).some(([sl, w]) => sl !== slot && idef(w).aspect === d.aspect)) notes.push('такой аспект уже надет — не сложится');
   return notes.length ? ' · ' + notes.map(esc).join(' · ') : '';
 }
+// Item card: every number of the item next to the worn one in the same slot, with the difference.
+function itemCardHtml(it) {
+  const d = idef(it); if (!d.slot || d.unid) return '';
+  const cur = S.hero.equip[targetSlot(d)], cd = cur ? idef(cur) : {};
+  const rows = [], row = (label, nv, ov, unit = '') => {
+    const df = Math.round((nv || 0) - (ov || 0));
+    rows.push(`<tr><td>${esc(label)}</td><td>${nv ? fmt(Math.round(nv)) + unit : '—'}</td><td>${ov ? fmt(Math.round(ov)) + unit : '—'}</td><td class="${df > 0 ? 'up' : df < 0 ? 'down' : ''}">${df ? (df > 0 ? '+' : '−') + fmt(Math.abs(df)) + unit : '='}</td></tr>`);
+  };
+  const avg = (x) => x && x.dmg ? (x.dmg[0] + x.dmg[1]) / 2 * NUMK : 0;
+  if (d.dmg || cd.dmg) row('Урон (среднее)', avg(d), avg(cd));
+  if (d.armor || cd.armor) row('Броня', d.armor, cd.armor);
+  for (const k of Object.keys(ATTR)) if ((d.fx || {})[k] || (cd.fx || {})[k]) row(ATTR[k], (d.fx || {})[k], (cd.fx || {})[k]);
+  const affs = [...new Set([...Object.keys(d.aff || {}), ...Object.keys(cd.aff || {})])];
+  for (const k of affs) row(BONUS_TEXT(k, '').replace(/^[+−-]?\s*%?\s*/, '').replace(/^к /, '').replace(/^./, (c) => c.toUpperCase()), (d.aff || {})[k], (cd.aff || {})[k], '');
+  row('Звёзды', d.stars || 1, cur ? cd.stars || 1 : 0);
+  row('Уровень предмета', d.ilvl || d.req || 1, cur ? cd.ilvl || cd.req || 1 : 0);
+  return `<div class="itemcard"><div class="meta">Сравнение с надетым${cur ? ` «${esc(cd.name)}»` : ' (слот пуст)'} · роль ветки «${ROLE_NAME[specRole()]}»</div><table><tr><th></th><th>эта</th><th>надето</th><th>разница</th></tr>${rows.join('')}</table></div>`;
+}
+let cardUid = null;
 function compareHtml(it) {
   const d = idef(it); if (!d.slot) return ''; if (d.unid) return '';
   const c = compareItem(it), sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(Math.round(v));
@@ -3299,8 +3419,9 @@ function compareHtml(it) {
   if (Math.abs(c.hit) >= 0.5) parts.push(`урон ${sgn(c.hit)}%`);
   if (c.hp) parts.push(`здоровье ${sgn(c.hp)}`);
   if (c.armor) parts.push(`броня ${sgn(c.armor)}%`);
+  if (specRole() === 'heal' && Math.abs(c.heal) >= 0.5) parts.push(`лечение ${sgn(c.heal)}%`);
   const up = c.pct > 0, tag = ((d.req || 0) > S.hero.lvl ? ` · с ${d.req} ур.` : '') + compareNotes(d);
-  return `<span class="meta cmp ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${sgn(c.pct)}% к силе${parts.length ? ' · ' + parts.join(' · ') : ''}${tag}</span>`;
+  return `<span class="meta cmp ${up ? 'up' : 'down'}">${up ? '▲ лучше!' : '▼'} ${sgn(c.pct)}% для роли «${ROLE_NAME[specRole()]}»${parts.length ? ' · ' + parts.join(' · ') : ''}${tag}</span>`;
 }
 function equipBest() {
   const changed = [];
@@ -3339,19 +3460,21 @@ function unequip(slot) {
   delete S.hero.equip[slot]; addItem(it); clampVit();
   log(`Снято: ${idef(it).name}.`);
 }
-function dropItem(uid) { const it = removeItem(uid); returnRune(uid); if (it) log(`Выброшено: ${idef(it).name}.`); }
+const lockedMsg = (uid) => { const it = findItem(uid); if (it && it.d && it.d.locked) { log(`«${it.d.name}» заперта: снимите замок 🔒, чтобы продать, разобрать или выбросить.`); return true; } return false; };
+function dropItem(uid) { if (lockedMsg(uid)) return; const it = removeItem(uid); returnRune(uid); if (it) log(`Выброшено: ${idef(it).name}.`); }
 function salvage(uid) {
+  if (lockedMsg(uid)) return;
   const it = findItem(uid); if (!it) return;
   const d = idef(it);
   if (!d.slot) { log('Разобрать можно только экипировку: оружие, броню или украшения.'); return; }
-  const [mat, n] = salvageYield(d);
+  const ys = salvageYield(d);
   if (d.aspect) learnAspect(d.aspect);
   removeItem(uid);
   returnRune(uid);
-  S.mats[mat] = (S.mats[mat] || 0) + n;
+  const txt = gainYield(ys);
   S.stats.salvaged = (S.stats.salvaged || 0) + 1;
   dailyProgress('salvage');
-  log(`Разобрано: ${d.name} → ${MATS[mat].name} ×${n}.`);
+  log(`Разобрано: ${d.name} → ${txt}.`);
   SFX.play('craft');
 }
 function isJunk(it) {
@@ -3363,7 +3486,7 @@ function isJunk(it) {
 function dropJunk() {
   let n = 0;
   const got = {};
-  for (const b of S.hero.bags) for (let i = b.length - 1; i >= 0; i--) if (isJunk(b[i])) { const d = idef(b[i]); if (d.slot) { const [mat, k] = salvageYield(d); S.mats[mat] = (S.mats[mat] || 0) + k; got[mat] = (got[mat] || 0) + k; } b.splice(i, 1); n++; }
+  for (const b of S.hero.bags) for (let i = b.length - 1; i >= 0; i--) if (isJunk(b[i])) { const d = idef(b[i]); if (d.slot) for (const [mat, k] of salvageYield(d)) { S.mats[mat] = (S.mats[mat] || 0) + k; got[mat] = (got[mat] || 0) + k; } b.splice(i, 1); n++; }
   if (n && Object.keys(got).length) { log(`Разобрано хлама: ${n} → ${Object.entries(got).map(([m, k]) => `${MATS[m].name} ×${k}`).join(', ')}.`); return; }
   log(n ? `Выброшено хлама: ${n}.` : 'Хлама в сумках нет.');
 }
@@ -3421,7 +3544,7 @@ function heal(n, label) {
 function drink(uid) {
   const it0 = findItem(uid); if (!it0) return;
   if (isPotion(idef(it0)) && S.hero.hp >= maxHp()) { log('Здоровье и так полное — зелье не потрачено.'); return; }
-  const it = removeItem(uid); if (!it) return; const d = idef(it);
+  const it = removeItem(uid, true); if (!it) return; const d = idef(it);
   if (isPotion(d)) heal(potionHeal(d), d.name);
   else if (d.heal) heal(d.heal * NUMK, d.name);
   if (d.use && d.use.restore) { const g = Math.round(resMax() * d.use.restore); gainRes(g); log(`${d.name}: +${g} ${resDef().gen}.`); }
@@ -3477,9 +3600,10 @@ function upgrade(ref) {
   const it = findAny(ref); if (!it || !it.d || !it.d.slot) return;
   const d = it.d, from = d.stars || 1;
   if (from >= 5) { log(`${d.name}: уже 5★.`); return; }
-  const cost = upgradeCost(from);
+  const cost = upgradeCost(d, from), gold = upgradeGold(d, from);
   if (!hasMats(cost)) { log('Не хватает материалов для заточки.'); return; }
-  payMats(cost);
+  if (S.money < gold) { log(`Для заточки нужно ${moneyText(gold)}.`); return; }
+  payMats(cost); S.money -= gold;
   const k = starMult(from + 1) / starMult(from);
   if (d.dmg) d.dmg = d.dmg.map((v) => Math.round(v * k));
   if (d.armor) d.armor = Math.round(d.armor * k);
@@ -3819,8 +3943,8 @@ function itemValue(d) {
 const buyPrice = (d) => itemValue(d) * 4;
 // What a merchant pays: crafted and merged gear sells for a quarter (otherwise buying materials and selling crafts is free gold).
 const sellValue = (d) => d && d.crafted ? Math.max(1, Math.round(itemValue(d) / 4)) : itemValue(d);
-const matSell = (k) => MATS[k].rare === 2 ? 2500 : MATS[k].rare === 1 ? 300 : 6 + Math.floor(S.hero.lvl / 2);
-const matBuy = (k) => matSell(k) * 4;
+const matSell = (k) => MATS[k].sell ? MATS[k].sell : MATS[k].rare === 2 ? 2500 : MATS[k].rare === 1 ? 300 : 6 + Math.floor(S.hero.lvl / 2);
+const matBuy = (k) => Math.round(matSell(k) * 4 * Math.min(3, 1 + 0.08 * ((S.matBuyN || {})[k] || 0)));
 const potionPrice = () => 20 + 8 * S.hero.lvl;
 const MAX_BAGS = 10, BAG_PRICES = [5000, 10000, 20000];
 const bagPrice = () => BAG_PRICES[S.hero.bags.length - BAGS];
@@ -3835,9 +3959,14 @@ const SHOP_ODDS = [['NORMAL', 45], ['EXPENSIVE', 35], ['RARE', 16], ['UNIQUE', 4
 function ensureShop() {
   const h = S.hero;
   if (S.shop && S.shop.loc === S.loc && S.shop.lvl === h.lvl && S.turn - S.shop.turn < 150) return;
-  S.shop = { loc: S.loc, lvl: h.lvl, turn: S.turn, items: Array.from({ length: 6 }, () => genLootItem(h.lvl, weighted(SHOP_ODDS), weighted([[1, 45], [2, 35], [3, 20]]))) };
+  S.matBuyN = {};
+  // Chertog Vechnosti: the merchant sells items of level 61-65 to heroes at the cap.
+  const il = () => S.loc === 'eternity' && h.lvl >= MAX_LVL ? rint(61, 65) : h.lvl;
+  S.shop = { loc: S.loc, lvl: h.lvl, turn: S.turn, items: Array.from({ length: 6 }, () => genLootItem(il(), weighted(SHOP_ODDS), weighted([[1, 45], [2, 35], [3, 20]]))) };
 }
 let shopTab = 'buy';
+// The merchant keeps the last 6 things you sold: buy them back for the same price.
+function addBuyback(it, v) { S.buyback = [{ it, v }, ...(S.buyback || [])].slice(0, 6); }
 const qColor = (q) => ({ TRASH: '#8b887b', NORMAL: '#e6e3b9', EXPENSIVE: '#86c86e', RARE: '#62a1f2', UNIQUE: '#b98af0', LEGENDARY: '#f0a040', MYTHICAL: '#ff5a8a', ARTIFACT: '#ff2a3a' }[q]);
 // Mastery: experience earned at the level cap turns into mastery points spent on four tracks.
 const nfc = (v) => String(v).replace('.', ',');
@@ -4550,9 +4679,13 @@ const ACH = [
   ['salvage10', 'Разборщик', 'Разобрать 10 вещей на материалы', (s) => (s.stats.salvaged || 0) >= 10, 500],
 ];
 function checkAch() {
-  for (const [id, name, , ok, reward] of ACH) {
-    if (S.ach[id] || !ok(S)) continue;
+  const fresh = ACH.filter(([id, , , ok]) => !S.ach[id] && ok(S));
+  // Many at once (test hero, old save): one summary line instead of flooding the 10-line log.
+  const batch = fresh.length > 2;
+  if (batch) { const sum = fresh.reduce((a, x) => a + x[4], 0); log(`Получено достижений: ${fresh.length}${sum ? ` (+${moneyText(sum)})` : ''}. Список и титулы — в окне достижений.`); float(S.hero.x, S.hero.y - 0.7, 'достижения!', '#f0c040'); SFX.play('ach'); }
+  for (const [id, name, , , reward] of fresh) {
     S.ach[id] = S.turn; S.money += reward;
+    if (batch) { unlockTitle(id); if (id === 'hunter') unlockMetaPet('raven'); if (id === 'bossall') unlockMetaPet('dragonet'); continue; }
     log(`Достижение «${name}»!${reward ? ` +${moneyText(reward)}.` : ''}`);
     if (unlockTitle(id)) log(`Открыт титул «${TITLES[id]}».`);
     if (id === 'hunter' && unlockMetaPet('raven')) log('Открыт мета-питомец: Ворон-разведчик.');
@@ -5152,6 +5285,15 @@ function drawScene(now) {
     const arrow = g === W.exit ? '→' : '←', col = locked ? '#ffb0a0' : '#f0e68c';
     const a1 = textSprite(arrow, 26, col, 4), a2 = textSprite(`${to.min}–${to.max}`, 14, col, 4);
     ctx.drawImage(a1, sx + TILE / 2 - a1.width / 2, sy + 26 - a1.height / 2); ctx.drawImage(a2, sx + TILE / 2 - a2.width / 2, sy + 56 - a2.height / 2);
+  }
+  // Boss lair: a red zone of radius 4 around the boss home while the boss lives (stronger if the boss outlevels the hero).
+  if (!S.inst && W.home && cheb(W.home, h) <= HALF + 4 && S.boars.some((b) => b.alive && ETYPES[b.type].boss)) {
+    const hot = W.L.bossLvl > h.lvl, a = hot ? 1 : 0.5;
+    for (let wy = W.home.y - 4; wy <= W.home.y + 4; wy++) for (let wx = W.home.x - 4; wx <= W.home.x + 4; wx++) {
+      if (Math.abs(wx - h.x) > HALF || Math.abs(wy - h.y) > HALF) continue;
+      const ring = cheb({ x: wx, y: wy }, W.home) === 4, al = (ring ? 0.5 : 0.18) * a;
+      if (D3) g3Flat(wx + 0.5, wy + 0.5, 1, 1, { col: [0.86, 0.2, 0.16, al] }); else { const [rx, ry] = sxy(wx, wy); ctx.fillStyle = `rgba(220,50,40,${al})`; ctx.fillRect(rx, ry, TILE, TILE); }
+    }
   }
   const tsk = targeting != null ? skills()[targeting] : null;
   if (tsk) {
@@ -6040,15 +6182,18 @@ function renderPanel() {
   const h = S.hero;
   if (panel === 'inv') {
     ratingBase = heroRating();
+    if (socketingRune) invTab = 'gear';
     html += topBar('Инвентарь', `<span class="count">${invCount()}/${invCap()}</span>`);
+    html += `<div class="row-actions invtabs" role="tablist">${[['gear', 'Экипировка'], ['bags', 'Сумки'], ['runes', 'Руны и слияние']].map(([t, n]) => `<button class="btn small${invTab === t ? '' : ' ghost'}" role="tab" aria-selected="${invTab === t}" data-act="invtab" data-t="${t}">${n}</button>`).join('')}</div>`;
+    const cut0 = html.length;
     const kits = h.kits || [];
     html += `<div class="gearbar">Наборы: ${[0, 1, 2].map((i) => `<button class="btn small${kits[i] ? '' : ' ghost'}" data-act="kituse" data-i="${i}"${kits[i] ? '' : ' disabled'}>Набор ${i + 1}</button><button class="btn small ghost" data-act="kitsave" data-i="${i}" title="Сохранить надетое в набор ${i + 1}">💾</button>`).join('')}</div>`;
-    html += `<div class="gearbar">Авторазбор добычи: ${LOOT_FILTERS.map(([v, t]) => `<button class="btn small ghost${(S.lootFilter || 0) === v ? ' on' : ''}" data-act="lootf" data-v="${v}" aria-pressed="${(S.lootFilter || 0) === v}">${t}</button>`).join('')}</div>`;
     html += '<h3>Надето</h3><div class="list">';
     for (const [slot, label] of Object.entries(BODY)) {
       const it = h.equip[slot];
       const rnArr = it ? itemRunes(it) : [];
       let acts = it ? `<button class="btn small ghost" data-act="unequip" data-slot="${slot}">Снять</button>` : '';
+      if (it && it.d) acts += `<button class="btn small ghost${it.d.locked ? ' on' : ''}" data-act="lock" data-ref="eq:${slot}" title="${it.d.locked ? 'Снять замок' : 'Запереть'}">${it.d.locked ? '🔒' : '🔓'}</button>`;
       if (it && it.d && it.d.fx && Object.keys(it.d.fx).length) acts += `<button class="btn small ghost" data-act="reforge" data-ref="eq:${slot}">Перековать</button>`;
       if (it && it.d && QUAL_ORDER.indexOf(it.d.q) >= QUAL_ORDER.indexOf('LEGENDARY')) acts += `<button class="btn small ghost" data-act="reforgeaspect" data-ref="eq:${slot}">Аспект</button>`;
       if (it && it.d && QUAL_ORDER.indexOf(it.d.q) >= QUAL_ORDER.indexOf('UNIQUE')) acts += `<button class="btn small ghost" data-act="reforgepassive" data-ref="eq:${slot}">Пассив</button>`;
@@ -6077,7 +6222,9 @@ function renderPanel() {
             + (st.proc ? `<div class="setbonus${n >= np && S.hero.spec === st.spec ? ' on' : ''}">${np} вещей, ветка «${esc(spn)}»: ⚡ ${esc(st.proc.text)}</div>` : '') + '</div>';
     }
     html += '<p class="empty">Вещи комплектов падают с мини-боссов и боссов, а ещё создаются в ремесле из знаков вожака. У каждой ветки свой комплект из 5 вещей: бонусы за 2, 3 и 5 вещей, а особый эффект за 5 — только для своей ветки. Сила бонусов зависит от ранга (I/II/III — от уровня вещи): работает наименьший ранг из надетых, ранг повышается кнопкой «Ранг ↑». Можно носить 3 вещи одного комплекта и 2 другого.</p>';
-    html += '</div><div class="top" style="border:0;padding:0"><h3>Сумки</h3><span class="row-actions"><button class="btn small" data-act="equipbest" title="Сравнивает вещи из сумок с надетыми и надевает те, что делают героя сильнее">Надеть лучшее</button><button class="btn small ghost" data-act="dropjunk">Разобрать хлам</button></span></div>';
+    html += '</div>'; const cut1 = html.length;
+    html += `<div class="gearbar">Авторазбор добычи: ${LOOT_FILTERS.map(([v, t]) => `<button class="btn small ghost${(S.lootFilter || 0) === v ? ' on' : ''}" data-act="lootf" data-v="${v}" aria-pressed="${(S.lootFilter || 0) === v}">${t}</button>`).join('')}</div>`;
+    html += '<div class="top" style="border:0;padding:0"><h3>Сумки</h3><span class="row-actions"><button class="btn small" data-act="equipbest" title="Сравнивает вещи из сумок с надетыми и надевает те, что делают героя сильнее">Надеть лучшее</button><button class="btn small ghost" data-act="dropjunk">Разобрать хлам</button></span></div>';
     let any = false;
     h.bags.forEach((bag, bi) => {
       if (!bag.length) return; any = true;
@@ -6087,24 +6234,28 @@ function renderPanel() {
         const main = d.unid ? `<button class="btn small" data-act="identify" data-uid="${it.uid}">Опознать · ${moneyText(identifyPrice(d))}</button>` : d.slot ? `<button class="btn small" data-act="equip" data-uid="${it.uid}"${(d.req || 0) > h.lvl ? ' disabled' : ''}>Надеть</button>`
                    : d.heal || d.use ? `<button class="btn small" data-act="drink" data-uid="${it.uid}">Выпить</button>`
                    : d.rune ? `<button class="btn small" data-act="socketrune" data-uid="${it.uid}">Вставить</button>` : '';
-        const nmHtml = d.slot ? itemHtml(d).replace(/<\/span>$/, compareHtml(it) + '</span>') : itemHtml(d);
+        const nmHtml = d.slot ? itemHtml(d).replace(/<\/span>$/, compareHtml(it) + '</span>') : (it.n || 1) > 1 ? itemHtml(d).replace('</span>', ` <b class="stackn">×${it.n}</b></span>`) : itemHtml(d);
         const cl = it.d && it.d.curse ? `<button class="btn small warn" data-act="cleanse" data-uid="${it.uid}">Снять проклятие · ${moneyText(cleansePrice(it.d))}</button>` : '';
         const rf = it.d && it.d.fx && !d.unid && Object.keys(it.d.fx).length ? `<button class="btn small ghost" data-act="reforge" data-ref="${it.uid}">Перековать</button>` : '';
         const ra = d.slot && !d.unid && QUAL_ORDER.indexOf(d.q) >= QUAL_ORDER.indexOf('LEGENDARY') ? `<button class="btn small ghost" data-act="reforgeaspect" data-uid="${it.uid}">Аспект</button>` : '';
         const rp = d.slot && !d.unid && QUAL_ORDER.indexOf(d.q) >= QUAL_ORDER.indexOf('UNIQUE') ? `<button class="btn small ghost" data-act="reforgepassive" data-uid="${it.uid}">Пассив</button>` : '';
-        html += `<div class="item">${nmHtml}<span class="acts">${main}${cl}${rf}${ra}${rp}${mergeable(it) && MERGE_Q.includes(d.q) ? `<button class="btn small ghost${mergePick.includes(it.uid) ? ' on' : ''}" data-act="mergepick" data-uid="${it.uid}" title="Отметить для слияния">⚗</button>` : ''}${d.slot ? `<button class="btn small ghost" data-act="salvage" data-uid="${it.uid}">Разобрать</button>` : ''}<button class="btn small ghost" data-act="bankdeposit" data-uid="${it.uid}">В банк</button><button class="btn small ghost" data-act="drop" data-uid="${it.uid}">Выбросить</button></span></div>`;
+        const lk = it.d ? `<button class="btn small ghost${it.d.locked ? ' on' : ''}" data-act="lock" data-uid="${it.uid}" title="${it.d.locked ? 'Снять замок' : 'Запереть: нельзя продать, разобрать, выбросить или слить'}" aria-pressed="${!!it.d.locked}">${it.d.locked ? '🔒' : '🔓'}</button>` : '';
+        const cdb = d.slot && !d.unid ? `<button class="btn small ghost${cardUid === it.uid ? ' on' : ''}" data-act="card" data-uid="${it.uid}" title="Карточка: разница по каждой характеристике с надетым">ⓘ</button>` : '';
+        html += `<div class="item">${nmHtml}<span class="acts">${main}${cdb}${lk}${cl}${rf}${ra}${rp}${mergeable(it) && MERGE_Q.includes(d.q) ? `<button class="btn small ghost${mergePick.includes(it.uid) ? ' on' : ''}" data-act="mergepick" data-uid="${it.uid}" title="Отметить для слияния">⚗</button>` : ''}${d.slot ? `<button class="btn small ghost" data-act="salvage" data-uid="${it.uid}">Разобрать</button>` : ''}<button class="btn small ghost" data-act="bankdeposit" data-uid="${it.uid}">В банк</button><button class="btn small ghost" data-act="drop" data-uid="${it.uid}">Выбросить</button></span></div>`;
+        if (cardUid === it.uid) html += itemCardHtml(it);
         if (reforgeRef === String(it.uid)) html += reforgeRow(it, String(it.uid));
         if (codexRef === String(it.uid)) html += codexRow(it, String(it.uid));
       }
       html += '</div>';
     });
-    ratingBase = null;
-    const mq = MERGE_Q.map((q) => [q, h.bags.flat().filter((it) => mergeable(it) && it.d.q === q).length]).filter(([, n]) => n >= 3);
-    html += `<h3>Слияние вещей</h3><p class="empty">Три вещи одной редкости превращаются в одну вещь следующей редкости (опознанные, не комплектные, не проклятые, без рун и не из наборов). Отметьте вещи кнопкой ⚗ в сумках, чтобы выбрать их самим, — иначе берутся три самые дешёвые.</p>`;
-    { const pk = mergePick.map((u) => findItem(u)).filter(Boolean);
-      if (pk.length) html += `<div class="row-actions"><span class="meta">Выбрано: ${pk.map((it) => esc(it.d.name)).join(', ')}</span>${pk.length === 3 && pk.every((it) => it.d.q === pk[0].d.q) && MERGE_Q.includes(pk[0].d.q) ? `<button class="btn small" data-act="merge" data-q="pick">Слить выбранные</button>` : `<span class="meta">${pk.length < 3 ? `нужно ещё ${3 - pk.length}` : 'нужны 3 вещи одной редкости'}</span>`}<button class="btn small ghost" data-act="mergeclear">Сбросить</button></div>`; }
-    html += mq.length ? `<div class="row-actions">${mq.map(([q, n]) => `<button class="btn small" data-act="merge" data-q="${q}">3 × ${QUALITY[q].name} → ${QUALITY[QUAL_ORDER[QUAL_ORDER.indexOf(q) + 1]].name} <span class="meta">(есть ${n})</span></button>`).join('')}</div>` : '<p class="empty">Пока нечего сливать: нужно 3 вещи одной редкости.</p>';
     if (!any) html += '<p class="empty">Сумки пусты. Враги иногда оставляют добычу.</p>';
+    ratingBase = null;
+    const cut2 = html.length;
+    const mq = MERGE_Q.map((q) => [q, mergePool(q)]).filter(([, pl]) => pl.length === 3);
+    html += `<h3>Слияние вещей</h3><p class="empty">Три вещи одной редкости и одной группы (оружие, броня или украшения) превращаются за золото в одну вещь следующей редкости той же группы (опознанные, не комплектные, не проклятые, без рун и не из наборов). Отметьте вещи кнопкой ⚗ в сумках, чтобы выбрать их самим, — иначе берутся три самые дешёвые.</p>`;
+    { const pk = mergePick.map((u) => findItem(u)).filter(Boolean);
+      if (pk.length) html += `<div class="row-actions"><span class="meta">Выбрано: ${pk.map((it) => esc(it.d.name)).join(', ')}</span>${pk.length === 3 && pk.every((it) => it.d.q === pk[0].d.q) && MERGE_Q.includes(pk[0].d.q) && sameGroup(pk) ? `<button class="btn small" data-act="merge" data-q="pick">Слить выбранные · ${moneyText(mergePrice(pk[0].d.q, Math.max(...pk.map((it) => it.d.ilvl || it.d.req || 1))))}</button>` : `<span class="meta">${pk.length < 3 ? `нужно ещё ${3 - pk.length}` : 'нужны 3 вещи одной редкости и одной группы'}</span>`}<button class="btn small ghost" data-act="mergeclear">Сбросить</button></div>`; }
+    html += mq.length ? `<div class="row-actions">${mq.map(([q, pl]) => `<button class="btn small" data-act="merge" data-q="${q}">3 × ${QUALITY[q].name} (${GROUP_NAME[SLOT_GROUP[pl[0].d.slot]]}) → ${QUALITY[QUAL_ORDER[QUAL_ORDER.indexOf(q) + 1]].name} <span class="meta">${moneyText(mergePrice(q, Math.max(...pl.map((it) => it.d.ilvl || it.d.req || 1))))}</span></button>`).join('')}</div>` : '<p class="empty">Пока нечего сливать: нужно 3 вещи одной редкости из одной группы.</p>';
     // runes: list + combine
     const runeItems = h.bags.flat().filter((it) => idef(it).rune);
     if (runeItems.length) {
@@ -6117,7 +6268,9 @@ function renderPanel() {
         html += `<div class="item"><span class="nm"><span class="iname q-RARE">${esc(`${RUNES[type].name} ${RUNE_TIERS[t - 1]}`)}</span><span class="meta runeline">${esc(runeText(arr[0].d.rune))} · у вас ${arr.length}</span></span>`
               + `<span class="acts">${t >= RUNE_TIERS.length ? '<span class="meta">высший ранг</span>' : arr.length >= 3 ? `<button class="btn small" data-act="combinerunes" data-rtype="${type}" data-rtier="${t}">Объединить 3 → ${RUNE_TIERS[t]}</button>` : `<span class="meta">нужно 3</span>`}</span></div>`;
       }
-    }
+    } else html += '<p class="empty">Рун нет. Они выпадают в подземельях и вставляются в надетые вещи.</p>';
+    const parts = [html.slice(cut0, cut1), html.slice(cut1, cut2), html.slice(cut2)];
+    html = html.slice(0, cut0) + parts[invTab === 'gear' ? 0 : invTab === 'runes' ? 2 : 1];
   } else if (panel === 'char') {
     const w = weaponDef(), add = Math.floor(attr(weaponStat()) / 3) + Math.floor(h.lvl * 0.8);
     html += topBar(`${cls().name} · ${h.lvl} уровень`);
@@ -6216,19 +6369,27 @@ function renderPanel() {
       html += `<div class="item"><span class="nm"><span class="iname">${esc(r.name)}</span><span class="meta">${esc(desc)}</span><span class="meta">${needHtml(r.need)}</span></span>`
             + `<span class="acts"><button class="btn small" data-act="craft" data-r="${r.id}"${hasMats(r.need) ? '' : ' disabled'}>Создать</button></span></div>`;
     }
+    html += '</div><h3>Рецепты трофеев</h3><p class="empty">Трофей босса + знаки вожака + магический материал → легендарная вещь от 3★ в выбранный слот с аспектом вашей ветки. Уровень предмета не выше уровня босса + 20.</p><div class="list">';
+    for (const r of trophyRecipes()) {
+      if (!S.mats[r.trophy] && !hasMats(r.need)) continue;
+      const sel = trophySlot[r.id] || 'ARMS', lv = Math.min(r.cap, h.lvl >= MAX_LVL && r.cap > MAX_LVL ? r.cap : h.lvl);
+      html += `<div class="item"><span class="nm"><span class="iname q-LEGENDARY">${esc(MATS[r.trophy].name)}</span><span class="meta">легендарная вещь ${lv} ур. предмета</span><span class="meta">${needHtml(r.need)}</span></span>`
+            + `<span class="acts"><select id="tslot-${r.id}" aria-label="Слот">${TROPHY_SLOTS.map((sl) => `<option value="${sl}"${sl === sel ? ' selected' : ''}>${BODY[sl]}</option>`).join('')}</select><button class="btn small" data-act="crafttrophy" data-r="${r.id}"${hasMats(r.need) ? '' : ' disabled'}>Создать</button></span></div>`;
+    }
+    if (!trophyRecipes().some((r) => S.mats[r.trophy])) html += '<p class="empty">Трофеи падают с боссов земель. Когда у вас будет трофей, здесь появится его рецепт.</p>';
     html += '</div><h3>Переплавка</h3><p class="empty">Обменяйте запас обычных материалов на более редкие.</p><div class="list">';
     for (const t of TRANSMUTE) {
       html += `<div class="item"><span class="nm"><span class="iname">${esc(t.desc)}</span><span class="meta">${needHtml(t.need)}</span></span>`
             + `<span class="acts"><button class="btn small" data-act="transmute" data-r="${t.id}"${hasMats(t.need) ? '' : ' disabled'}>Переплавить</button></span></div>`;
     }
-    html += '</div><h3>Заточка</h3><p class="empty">Каждая звезда добавляет 15% ко всем числам вещи. Даже 5★ не догонят вещь на две редкости выше с 1★.</p><div class="list">';
+    html += '</div><h3>Заточка</h3><p class="empty">Цена зависит от редкости и уровня вещи: пыль для обычных–редких, эссенция для уникальных и легендарных, сияющие осколки для мифических. Каждая звезда добавляет 15% ко всем числам вещи. Даже 5★ не догонят вещь на две редкости выше с 1★.</p><div class="list">';
     const cands = [...Object.entries(h.equip).map(([slot, it]) => ['eq:' + slot, it]), ...h.bags.flat().map((it) => [String(it.uid), it])].filter(([, it]) => it.d && it.d.slot);
     if (!cands.length) html += '<p class="empty">Нет вещей для заточки: точить можно только найденные или созданные вещи.</p>';
     for (const [ref, it] of cands) {
       const d = it.d, st = d.stars || 1;
-      const act = st >= 5 ? '<span class="meta">макс.</span>' : `<button class="btn small" data-act="upgrade" data-ref="${ref}"${hasMats(upgradeCost(st)) ? '' : ' disabled'}>${st}★ → ${st + 1}★</button>`;
+      const act = st >= 5 ? '<span class="meta">макс.</span>' : `<button class="btn small" data-act="upgrade" data-ref="${ref}"${hasMats(upgradeCost(d, st)) && S.money >= upgradeGold(d, st) ? '' : ' disabled'}>${st}★ → ${st + 1}★</button>`;
       html += `<div class="item">${itemHtml(d)}<span class="acts">${act}</span></div>`;
-      if (st < 5) html += `<div class="upcost meta">${ref.startsWith('eq:') ? 'надето · ' : ''}цена: ${needHtml(upgradeCost(st))}</div>`;
+      if (st < 5) html += `<div class="upcost meta">${ref.startsWith('eq:') ? 'надето · ' : ''}цена: ${needHtml(upgradeCost(d, st))} · <span class="${S.money >= upgradeGold(d, st) ? '' : 'req-bad'}">${moneyText(upgradeGold(d, st))}</span></div>`;
     }
     html += '</div>';
   } else if (panel === 'shop') {
@@ -6238,15 +6399,14 @@ function renderPanel() {
     const row = (title, meta, price, act, extra = '') => `<div class="item"><span class="nm"><span class="iname">${title}</span><span class="meta">${meta}</span></span><span class="acts"><span class="price">${fmtMoney(price)}</span><button class="btn small" ${act}${S.money < price ? ' disabled' : ''}>Купить</button>${extra}</span></div>`;
     if (shopTab === 'buy') {
       html += '<h3>Припасы</h3><div class="list">';
-      const pot = 30 + 18 * h.lvl;
-      html += row('Зелье лечения', `лечит ${pot} HP`, potionPrice(), 'data-act="buypotion"');
+      { const pd = genPotion(h.lvl).d; S.uid--; html += row(esc(pd.name), `лечит ${Math.round(POTION_PCT[pd.pot] * 100)}% здоровья (${fmt(potionHeal(pd))})`, potionPrice(), 'data-act="buypotion"'); }
       if (h.bags.length < MAX_BAGS) html += row('Дорожная сумка', `+${BAGCAP} мест в инвентаре · сумок ${h.bags.length}/${MAX_BAGS}`, bagPrice(), 'data-act="buybag"');
       html += '</div><h3>Услуги</h3><div class="list">';
       const rt = runeTierFor();
       html += row('Азартная вещь', 'случайная вещь вашего уровня · качество по весам', gamblePrice(), 'data-act="gamble"');
       html += row('Случайная руна', `руна ${RUNE_TIERS[rt - 1]} тира · тип случаен`, runeBuyPrice(rt), 'data-act="buyrune"');
       html += '</div><h3>Материалы</h3><div class="list">';
-      for (const k of Object.keys(MATS).filter((k) => !MATS[k].rare)) html += row(esc(MATS[k].name), `у вас ${S.mats[k] || 0}`, matBuy(k), `data-act="buymat" data-k="${k}"`);
+      for (const k of Object.keys(MATS).filter((k) => !MATS[k].rare)) html += row(esc(MATS[k].name), `у вас ${S.mats[k] || 0}${(S.matBuyN || {})[k] ? ' · дорожает с каждой покупкой до обновления товара' : ''}`, matBuy(k), `data-act="buymat" data-k="${k}"`);
       const left = Math.max(0, 150 - (S.turn - S.shop.turn));
       html += `</div><div class="top" style="border:0;padding:0"><h3>Товар · обновится через ${left} х.</h3><button class="btn small ghost" data-act="refresh"${S.money < refreshPrice() ? ' disabled' : ''}>Обновить · ${fmtMoney(refreshPrice())}</button></div><div class="list">`;
       if (!S.shop.items.length) html += '<p class="empty">Всё раскуплено. Загляните позже.</p>';
@@ -6263,9 +6423,15 @@ function renderPanel() {
       if (!items.length) html += '<p class="empty">Сумки пусты.</p>';
       for (const it of items) {
         const d = idef(it);
-        html += `<div class="item">${d.slot || d.heal ? itemHtml(d) : `<span class="nm"><span class="iname q-${d.q}">${esc(d.name)}</span></span>`}<span class="acts"><span class="price">${fmtMoney(sellValue(d))}${d.crafted ? " <small>(скрафчено)</small>" : ""}</span><button class="btn small ghost" data-act="sell" data-uid="${it.uid}">Продать</button></span></div>`;
+        html += `<div class="item">${d.slot || d.heal ? itemHtml(d) : `<span class="nm"><span class="iname q-${d.q}">${esc(d.name)}</span></span>`}<span class="acts">${d.locked ? '<span class="meta">🔒</span>' : ''}<span class="price">${fmtMoney(sellValue(d))}${d.crafted ? " <small>(скрафчено)</small>" : ""}</span><button class="btn small ghost" data-act="sell" data-uid="${it.uid}">Продать</button></span></div>`;
       }
-      html += '</div><h3>Материалы</h3><div class="list">';
+      html += '</div>';
+      if ((S.buyback || []).length) {
+        html += '<h3>Выкуп</h3><p class="empty">Последние 6 проданных вещей можно вернуть за ту же цену.</p><div class="list">';
+        S.buyback.forEach((e, i) => { const d = idef(e.it); html += `<div class="item">${d.slot || d.heal ? itemHtml(d) : `<span class="nm"><span class="iname q-${d.q}">${esc(d.name)}</span></span>`}<span class="acts"><span class="price">${fmtMoney(e.v)}</span><button class="btn small" data-act="buyback" data-i="${i}"${S.money < e.v ? ' disabled' : ''}>Выкупить</button></span></div>`; });
+        html += '</div>';
+      }
+      html += '<h3>Материалы</h3><div class="list">';
       const owned = Object.keys(MATS).filter((k) => S.mats[k]);
       if (!owned.length) html += '<p class="empty">Материалов нет.</p>';
       for (const k of owned) html += `<div class="item"><span class="nm"><span class="iname">${esc(MATS[k].name)} ×${S.mats[k]}</span><span class="meta">${fmtMoney(matSell(k))} за штуку${MATS[k].rare ? ' · нужен для особых рецептов' : ''}</span></span><span class="acts"><button class="btn small ghost" data-act="sellmat" data-k="${k}" data-n="1">Продать 1</button><button class="btn small ghost" data-act="sellmat" data-k="${k}" data-n="all">Все</button></span></div>`;
@@ -6305,9 +6471,10 @@ function renderPanel() {
   } else if (panel === 'bank') {
     const b = loadBank();
     html += topBar('Общий банк', `<span class="count">${fmtMoney(b.money)}</span>`);
-    html += '<p class="empty">Общий сундук для всех героев: предметы и золото, положенные одним героем, доступны любому другому.</p>';
+    html += `<p class="empty">Общий сундук для всех героев: предметы и золото, положенные одним героем, доступны любому другому. Своё золото забирается бесплатно, золото других героев — с комиссией 10%.</p>`;
     html += '<h3>Золото</h3><div class="row-actions"><button class="btn small" data-act="bankgold" data-put="1">Положить всё золото</button><button class="btn small ghost" data-act="bankgold" data-put="0">Взять всё золото</button></div>';
-    html += '<h3>Предметы</h3><div class="list">';
+    { const t = b.tabs || 0, full = b.items.length >= bankCap(b);
+      html += `<h3>Предметы · ${b.items.length}/${bankCap(b)}</h3>${full ? '<p class="empty req-bad">Банк полон: вещи можно только забирать.</p>' : ''}<div class="row-actions">${t < BANK_TAB_PRICE.length ? `<button class="btn small ghost" data-act="banktab"${S.money < BANK_TAB_PRICE[t] ? ' disabled' : ''}>Купить вкладку +${BANK_TAB} мест · ${moneyText(BANK_TAB_PRICE[t])}</button>` : '<span class="meta">Куплены все вкладки.</span>'}</div><div class="list">`; }
     if (!b.items.length) html += '<p class="empty">Банк пуст.</p>';
     b.items.forEach((it, i) => { const d = idef(it); html += `<div class="item">${d.slot || d.heal || d.use || d.rune ? itemHtml(d) : `<span class="nm"><span class="iname q-${d.q}">${esc(d.name)}</span></span>`}<span class="acts"><button class="btn small" data-act="bankwithdraw" data-i="${i}">Взять</button></span></div>`; });
     html += '</div>';
@@ -6461,7 +6628,8 @@ $('panel').addEventListener('click', (e) => {
   if (act === 'eternitybuy') { buyEternity(b.dataset.id); return; }
   if (act === 'bankdeposit') { bankDeposit(uid); save(); renderPanel(); render(); return; }
   if (act === 'bankwithdraw') { bankWithdraw(Number(b.dataset.i)); save(); renderPanel(); render(); return; }
-  if (act === 'bankgold') { bankGold(b.dataset.put === '1'); return; }
+  if (act === 'bankgold') { bankGold(b.dataset.put === '1'); save(); renderPanel(); render(); return; }
+  if (act === 'banktab') { bankBuyTab(); save(); renderPanel(); render(); return; }
   if (act === 'exportsaves') { exportSaves(); return; }
   if (act === 'importsaves') { importSaves(); return; }
   if (act === 'reincarnate') { reincarnate(); return; }
@@ -6509,10 +6677,11 @@ $('panel').addEventListener('click', (e) => {
   else if (act === 'dropjunk') dropJunk();
   else if (act === 'craft') craft(b.dataset.r);
   else if (act === 'transmute') transmute(b.dataset.r);
+  else if (act === 'crafttrophy') { const el = document.getElementById('tslot-' + b.dataset.r), sl = el ? el.value : 'ARMS'; trophySlot[b.dataset.r] = sl; craftTrophy(b.dataset.r, sl); }
   else if (act === 'tab') { shopTab = b.dataset.t; }
-  else if (act === 'buypotion') { if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(potionPrice())) { addItem(genPotion(S.hero.lvl)); log('Куплено: зелье лечения.'); } }
+  else if (act === 'buypotion') { const np = genPotion(S.hero.lvl); if (!canAdd(np)) { S.uid--; log('Инвентарь полон.'); } else if (pay(potionPrice())) { addItem(np); log('Куплено: зелье лечения.'); } }
   else if (act === 'buybag') { if (S.hero.bags.length < MAX_BAGS && pay(bagPrice())) { S.hero.bags.push([]); log(`Куплена дорожная сумка: теперь ${invCap()} мест.`); } }
-  else if (act === 'buymat') { const k = b.dataset.k; if (pay(matBuy(k))) { S.mats[k] = (S.mats[k] || 0) + 1; log(`Куплено: ${MATS[k].name}.`); } }
+  else if (act === 'buymat') { const k = b.dataset.k; if (pay(matBuy(k))) { S.mats[k] = (S.mats[k] || 0) + 1; S.matBuyN = S.matBuyN || {}; S.matBuyN[k] = (S.matBuyN[k] || 0) + 1; log(`Куплено: ${MATS[k].name}.`); } }
   else if (act === 'gamble') { if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(gamblePrice())) { const it = genLootItem(S.hero.lvl, weighted(DROP_ODDS), weighted(STAR_ODDS)); const gd = idef(it); addItem(it); log(`Азарт: ${gd.name} (${QUALITY[gd.q].name}, ${gd.stars}★).`); SFX.play('coin'); } }
   else if (act === 'buyrune') { const tier = runeTierFor(); if (invCount() >= invCap()) log('Инвентарь полон.'); else if (pay(runeBuyPrice(tier))) { addItem(genRune(tier)); log(`Куплена случайная руна ${RUNE_TIERS[tier - 1]} тира.`); SFX.play('coin'); } }
   else if (act === 'buyitem') {
@@ -6521,10 +6690,15 @@ $('panel').addEventListener('click', (e) => {
     else if (it && pay(buyPrice(it.d))) { S.shop.items.splice(i, 1); addItem(it); log(`Куплено: ${it.d.name}.`); }
   }
   else if (act === 'refresh') { if (pay(refreshPrice())) { S.shop = null; ensureShop(); log('Торговец выложил новый товар.'); } }
-  else if (act === 'sell') { const it = removeItem(uid); returnRune(uid); if (it) { const v = sellValue(idef(it)); S.money += v; SFX.play('coin'); log(`Продано: ${idef(it).name} за ${moneyText(v)}.`); } }
+  else if (act === 'sell' && lockedMsg(uid)) { /* locked: message already logged */ }
+  else if (act === 'sell') { const it = removeItem(uid, true); returnRune(uid); if (it) { const v = sellValue(idef(it)); S.money += v; addBuyback(it, v); SFX.play('coin'); log(`Продано: ${idef(it).name} за ${moneyText(v)}.`); } }
+  else if (act === 'buyback') { const e = (S.buyback || [])[Number(b.dataset.i)]; if (e) { if (!canAdd(e.it)) log('Инвентарь полон.'); else if (pay(e.v)) { S.buyback.splice(Number(b.dataset.i), 1); e.it.uid = S.uid++; addItem(e.it); log(`Выкуплено: ${idef(e.it).name}.`); } } }
+  else if (act === 'lock') { const it = b.dataset.ref ? findAny(b.dataset.ref) : findItem(uid); if (it && it.d) { it.d.locked = it.d.locked ? 0 : 1; log(`${it.d.name}: ${it.d.locked ? 'заперта — её нельзя продать, разобрать, выбросить или слить' : 'замок снят'}.`); } }
+  else if (act === 'card') { cardUid = cardUid === uid ? null : uid; }
+  else if (act === 'invtab') { invTab = b.dataset.t; }
   else if (act === 'selljunk') {
     let sum = 0, n = 0;
-    for (const bag of S.hero.bags) for (let i = bag.length - 1; i >= 0; i--) if (isJunk(bag[i])) { sum += sellValue(idef(bag[i])); bag.splice(i, 1); n++; }
+    for (const bag of S.hero.bags) for (let i = bag.length - 1; i >= 0; i--) if (isJunk(bag[i])) { const v = sellValue(idef(bag[i])); sum += v; addBuyback(bag[i], v); bag.splice(i, 1); n++; }
     S.money += sum; log(`Продано хлама: ${n} за ${moneyText(sum)}.`);
   }
   else if (act === 'sellmat') { const k = b.dataset.k, n = b.dataset.n === 'all' ? S.mats[k] : 1; if (S.mats[k] >= n && n > 0) { S.mats[k] -= n; S.money += n * matSell(k); log(`Продано: ${MATS[k].name} ×${n} за ${moneyText(n * matSell(k))}.`); } }
@@ -6674,6 +6848,7 @@ function importSaves() {
 function loadHero(id) { try { return migrate(JSON.parse(localStorage.getItem(CHAR_KEY(id)))); } catch (e) { return null; } }
 // Phase-3 gear migration: drop set membership that no longer exists, trim runes to the item's sockets.
 function gearMigrate() {
+  if (!S.stackV) { stackBags(); S.stackV = 1; }
   if ((S.gearV || 0) >= 3) return;
   const fix = (it) => { const d = it && it.d; if (!d || !d.set) return; const st = SET_BY_ID[d.set]; if (!st || !st.pieces[d.slot]) { delete d.set; d.stars = Math.min(5, (d.stars || 1) + 1); } else d.name = `${st.pieces[d.slot]} ${st.of}`; };
   Object.values(S.hero.equip).forEach(fix); S.hero.bags.flat().forEach(fix);
@@ -6799,6 +6974,8 @@ async function start(data) {
   else { S = null; openPanel(Object.keys(roster().chars).length ? 'roster' : 'pick'); }
   requestAnimationFrame(loop);
 }
+// Debug console hook (only with ?debug): inspect state and run endgame helpers from DevTools.
+if (DEBUG) window.__alonar = { get S() { return S; }, get W() { return W; }, dungeonDone, enterDungeon, enterEndless, gainXp, summonPet, travel, genItem, render, renderPanel, log };
 window.claude?.hot?.snapshot?.(() => ({ state: S }));
 const hot = window.claude?.hot;
 if (hot?.ready) hot.ready(start); else start(hot?.data ?? {});
