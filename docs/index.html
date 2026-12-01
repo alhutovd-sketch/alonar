@@ -2376,6 +2376,7 @@ function leaveInstance() {
 }
 const npcPos = (who) => who === 'npc' ? NPC : W.merchant;
 function travel(id, arrive) {
+  fight = null;   // a new land starts a new fight summary
   stopWalk(); targeting = null;
   const petKeep = S.pet && S.pet.alive && S.pet.perm ? S.pet : null; S.pet = null;
   S.locs[S.loc] = { boars: S.boars, explored: S.explored };
@@ -2689,7 +2690,7 @@ function genItem(ilvl, q, slot, kindForce, stars, buildStat) {
   const wt = ARMOR_SLOTS.includes(slot) ? (onBuild ? WT_OF_STAT[main] : pick(Object.keys(ARMOR_WT))) : null;
   if (wt) d.wt = wt;
   if (slot === 'ARMS') {
-    const kind = kindForce || (Math.random() < 0.85 ? pick(CLASS_WEAPONS[S.cls] || [CLASS_WEAPON[S.cls]]) : pick(Object.keys(WEAPON_KINDS))); d.kind = kind;
+    const kind = kindForce || pick(CLASS_WEAPONS[S.cls] || [CLASS_WEAPON[S.cls]]); d.kind = kind;   // weapons always fit the hero's class
     const k = WEAPON_KINDS[kind]; noun = pick([].concat(k.names[tier]));
     const lo = Math.round((5 + ilvl * 1.7) * k.dmg * m);
     d.dmg = [lo, lo + Math.round((3 + ilvl * 0.6) * m)];
@@ -3206,7 +3207,7 @@ const CURSES = [
   { name: 'Гордыня', b: { hp: 35, 'power:all': -20 }, text: '+35% здоровья, −20% урона навыков' },
 ];
 const identifyPrice = (d) => 30 + 15 * (d.ilvl || d.req || 1);
-const itemName = (d) => d.unid ? `Неопознанная вещь (${QUALITY[d.q].name})` : d.name;
+const itemName = (d) => d.unid ? 'Неопознанная вещь' : d.name;
 function identify(uid) {
   const it = findItem(uid); if (!it || !it.d || !it.d.unid) return;
   if (!pay(identifyPrice(it.d))) return;
@@ -3533,7 +3534,7 @@ function returnRune(uid) {
   if (!rn) return;
   delete S.hero.runes[uid];
   const list = Array.isArray(rn) ? rn : [rn];
-  for (const r of list) { if (addItem({ uid: S.uid++, key: 'rune', d: { name: runeName(r), q: 'RARE', rune: { ...r } } })) log(`${runeName(r)} вернулась в сумку.`); else log(`Руна ${runeName(r)} утеряна: в сумках нет места.`); }
+  for (const r of list) { if (addItem({ uid: S.uid++, key: 'rune', d: { name: runeName(r), q: 'RARE', rune: { ...r } } })) log(`${runeName(r)} вернулась в сумку.`); else log(`${runeName(r)} утеряна: в сумках нет места.`); }
 }
 function socketRune(runeUid, slot) {
   const rune = findItem(runeUid); if (!rune) return;
@@ -3585,7 +3586,7 @@ function drink(uid) {
   const it = removeItem(uid, true); if (!it) return; const d = idef(it);
   if (isPotion(d)) heal(potionHeal(d), d.name);
   else if (d.heal) heal(d.heal * NUMK, d.name);
-  if (d.use && d.use.restore) { const g = Math.round(resMax() * d.use.restore); gainRes(g); log(`${d.name}: +${g} ${resDef().gen}.`); }
+  if (d.use && d.use.restore) { const g = Math.round(resMax() * d.use.restore); gainRes(g); log(`${d.name}: +${fmt(g)} ${resDef().gen}.`); }
   if (d.use && d.use.buff) { S.hero.buffs = S.hero.buffs.filter((b) => b.name !== d.name); S.hero.buffs.push({ ...d.use.buff, name: d.name }); log(`${d.name}: ${d.use.text}.`); }
   if (d.use && d.use.cure) { if (S.hero.dot) { S.hero.dot = null; log('Яд выведен из тела.'); } else log('Вы не отравлены.'); }
   if (d.use && d.use.teleport) teleportHero();
@@ -3764,16 +3765,16 @@ const TRAITS = { wolf: 'стая: бьёт сильнее рядом с друг
 function reactTo(b, sk, el) {
   const say = (t, c) => { float(b.x, b.y - 0.6, t, c, { size: 30, pop: true, life: 1400 }); };
   const iced = b.frozen > 0 && b.frost;
-  if (iced && el === 'fire') { b.frozen = 0; b.frost = 0; say('таяние ×1.5', '#ffb070'); burst(b.x, b.y, '#bfe8ff', 14, 2); return { mult: 1.5, name: 'таяние' }; }
-  if (iced && sk.weapon) { b.frozen = 0; b.frost = 0; say('раскол ×1.6', '#bfe8ff'); burst(b.x, b.y, '#dff4ff', 20, 2.6); return { mult: 1.6, name: 'раскол' }; }
-  if (el === 'frost' && b.burning > 0) { b.burning = 0; b.blind = 3; say('пар: ослеплён', '#e8e8e8'); burst(b.x, b.y, '#e8f0f8', 16, 1.2, 900); return { mult: 1.2, name: 'пар' }; }
+  if (iced && el === 'fire') { b.frozen = 0; b.frost = 0; say('таяние ×1,5', '#ffb070'); burst(b.x, b.y, '#bfe8ff', 14, 2); return { mult: 1.5, name: 'таяние' }; }
+  if (iced && sk.weapon) { b.frozen = 0; b.frost = 0; say('раскол ×1,6', '#bfe8ff'); burst(b.x, b.y, '#dff4ff', 20, 2.6); return { mult: 1.6, name: 'раскол' }; }
+  if (el === 'frost' && b.burning > 0) { b.burning = 0; b.blind = 3; say('пар ×1,2: ослеплён', '#e8e8e8'); burst(b.x, b.y, '#e8f0f8', 16, 1.2, 900); return { mult: 1.2, name: 'пар' }; }
   if (el === 'fire' && b.dot && b.dot.color === '#9fe070') {
     const boom = b.dot.dmg * b.dot.turns; b.dot = null; say(`взрыв яда +${fmt(boom)}`, '#c8f060'); burst(b.x, b.y, '#9fe070', 26, 3.2, 700);
     for (const o of S.boars) if (o !== b && o.alive && cheb(o, b) <= 1) { const sp = Math.round(boom * 0.5); o.hp -= sp; o.angry = 1; dealt(sp); float(o.x, o.y, `−${fmt(sp)}`, '#c8f060'); if (o.hp <= 0) killEnemy(o); }
     return { mult: 1, extra: boom, name: 'взрыв яда' };
   }
-  if (el === 'holy' && UNDEAD.has(b.type)) { say('свет жжёт ×1.5', '#ffe27a'); return { mult: 1.5, name: 'свет против нежити' }; }
-  if (sk.weapon && b.frozen > 0 && !b.frost) { say('по беззащитному ×1.3', '#f0e68c'); return { mult: 1.3, name: 'по беззащитному' }; }
+  if (el === 'holy' && UNDEAD.has(b.type)) { say('свет жжёт ×1,5', '#ffe27a'); return { mult: 1.5, name: 'свет против нежити' }; }
+  if (sk.weapon && b.frozen > 0 && !b.frost) { say('по беззащитному ×1,3', '#f0e68c'); return { mult: 1.3, name: 'по беззащитному' }; }
   if (sk.weapon && b.dot) { say('открытая рана +20%', '#ff8a7a'); return { mult: 1.2, name: 'открытая рана' }; }
   return null;
 }
@@ -3920,7 +3921,7 @@ function killEnemy(b) {
   const xp = Math.max(1, Math.round(streakMul * (6 + 12 * b.lvl) * T.xp * (b.elite ? 4 : 1) * (b.minion ? 0.3 : 1) * (diff > 2 ? Math.max(0.1, 1 - (diff - 2) * 0.2) : 1)));
   const coins = Math.max(1, Math.round(streakMul * rint(2 + 3 * b.lvl, 6 + 5 * b.lvl) * (b.elite ? 5 : 1) * (T.boss ? 20 : 1) * (b.minion ? 0.2 : 1) * (1 + (talentGlobal('gold') + mastery('gold') + eternitySum('gold')) / 100)));
   S.money += coins;
-  log(`${ename(b)} ${b.lvl} ур. повержен. +${xp} опыта, +${moneyText(coins)}.`);
+  log(`${ename(b)} ${b.lvl} ур. повержен. +${fmt(xp)} опыта, +${moneyText(coins)}.`);
   if (T.boss) log(`Босс «${T.name}» повержен! Он вернётся через 120 ходов.`);
   const q = curQuest();
   if (S.quest.state === 'active' && S.quest.kills < q.need && questFits(q, b)) {
@@ -4107,8 +4108,8 @@ function worldTick() {
     let d = cheb(b, h);
     if (!hostile(b)) { if (Math.random() < 0.3) wander(b); continue; }
     if (buffVal('invis') > 0 && !T.boss && !b.elite && !b.guardian && b.type !== 'champion' && Math.random() < 0.7) { if (b.angry) b.angry = 0; wander(b); continue; }
-    if (b.type === 'champion') { championTick(b); if (h.hp <= 0) { die(); break; } continue; }
-    if (b.windup) { if (--b.windup.left > 0) continue; resolveWindup(b, h); if (h.hp <= 0) { die(); break; } continue; }
+    if (b.type === 'champion') { championTick(b); if (h.hp <= 0) { die(ename(b)); break; } continue; }
+    if (b.windup) { if (--b.windup.left > 0) continue; resolveWindup(b, h); if (h.hp <= 0) { die(`${ename(b)}, сильный удар после замаха`); break; } continue; }
     if (canWindup(b, T) && (d <= 1 || (reach > 1 && d <= reach)) && (b.wcd = (b.wcd || 0) - 1) <= 0 && Math.random() < 0.4) { startWindup(b, h, reach, d); continue; }
     if (d <= 1 && (b.type === 'bandit' || b.type === 'cultist') && !b.elite && Math.random() < 0.5 && retreat(b, h)) continue;
     if (T.teleport && d <= 1 && Math.random() < 0.5) { for (let t = 0; t < 20; t++) { const nx = 2 + Math.floor(Math.random() * (N - 4)), ny = 2 + Math.floor(Math.random() * (N - 4)); if (passable(nx, ny) && !occupied(nx, ny) && cheb({ x: nx, y: ny }, h) >= 3) { float(b.x, b.y, 'телепорт', '#b98af0'); b.x = nx; b.y = ny; burst(nx, ny, '#b98af0', 10, 2, 500); break; } } continue; }
@@ -4116,7 +4117,7 @@ function worldTick() {
     // enemies strike once every ENEMY_ATK ticks, the first blow lands as soon as they reach you
     const pt = S.pet && S.pet.alive ? S.pet : null;
     if (pt && cheb(b, pt) <= reach && Math.random() < (pt.type === 'golem' ? 0.7 : d <= reach ? 0.3 : 1)) { b.acd = (b.acd || 0) - 1; if (b.acd > 0) continue; b.acd = ENEMY_ATK; enemyHitsPet(b, pt); continue; }
-    if (d <= reach) { b.acd = (b.acd || 0) - 1; if (b.acd > 0) continue; b.acd = ENEMY_ATK; enemyAttack(b); if (h.hp <= 0) { die(); break; } continue; }
+    if (d <= reach) { b.acd = (b.acd || 0) - 1; if (b.acd > 0) continue; b.acd = ENEMY_ATK; enemyAttack(b); if (h.hp <= 0) { die(ename(b)); break; } continue; }
     if (d <= (b.aggro || T.aggro)) {
       // Chase lunge: +1 step while hunting a hero that is out of reach, so fleeing is punished.
       for (let s = 0; s < (T.speed || 1) + (inTier('swift') ? 1 : 0) + (hostile(b) ? 1 : 0); s++) { if (b.hunt) huntStep(b, h); else stepToward(b, h); d = cheb(b, h); if (d <= reach) break; }
@@ -4125,7 +4126,7 @@ function worldTick() {
   if (h.dot && h.hp > 0) {
     h.hp -= h.dot.dmg; if (fight) fight.taken += h.dot.dmg; float(h.x, h.y, `яд −${fmt(h.dot.dmg)}`, '#9fe070');
     if (--h.dot.turns <= 0) { h.dot = null; log('Яд выветрился.'); }
-    if (h.hp <= 0) die();
+    if (h.hp <= 0) die('яд');
   }
   if (!S) return;
   if (h.rooted > 0) h.rooted--;
@@ -4150,8 +4151,9 @@ function worldTick() {
   instanceTick(); checkAch();
   explore(); saveSoon(); render();
 }
-function die() {
-  const h = S.hero; S.deaths++;
+function die(cause) {
+  const h = S.hero; S.deaths++; fight = null;   // the next summary starts from scratch
+  if (cause) log(`☠ Причина смерти: ${cause}.`);
   if (S.hardcore) {
     log(`«${S.name}» (${h.lvl} ур.) погиб навсегда. Хардкор: персонаж удалён.`);
     deleteHero(S.id);
@@ -4319,7 +4321,7 @@ function canUse(i, quiet) {
   if (!sk) return false;
   if (!skillAllowed(sk)) return say(`«${sk.name}» — навык ветки «${specName(sk.spec)}».`);
   if (h.lvl < sk.lvl) return say(`${sk.name} откроется на ${sk.lvl} уровне.`);
-  if (h.cds[i] > 0) { if (!quiet) { float(h.x, h.y - 0.6, `${sk.name}: ${(h.cds[i] * TICK / 1000).toFixed(1).replace('.', ',')} с`, '#c8c4a0', { size: 18 }); render(); } return false; }
+  if (h.cds[i] > 0) { if (!quiet) { float(h.x, h.y - 0.6, `${sk.name}: ${cdText(h.cds[i])}`, '#c8c4a0', { size: 18 }); render(); } return false; }
   if (h.res < skillCost(sk)) return say(`Не хватает ${resDef().gen} на «${sk.name}».`);
   return true;
 }
@@ -4426,6 +4428,8 @@ const COMBOS = {
 let comboNow = null;
 let actionDmg = null;   // damage of the skill being used right now, for one log line
 let fight = null;       // running fight: { start, last, dmg, hits, maxHit, taken }
+// Cooldowns tick once per world turn: shown in turns, like talents and the log, with the time in brackets.
+const cdText = (n) => `${n} х. (${(n * TICK / 1000).toFixed(1).replace('.', ',')} с)`;
 function dealt(n, o = {}) {
   n = Math.max(0, Math.round(n)); if (!n || !S) return;
   if (!fight) fight = { start: S.turn, last: S.turn, dmg: 0, hits: 0, maxHit: 0, taken: 0 };
@@ -4518,7 +4522,7 @@ function useSkillCore(i, wx, wy) {
       hit.forEach((b) => hitEnemy(b, sk));
       if (!hit.length) log(`«${sk.name}»: рядом никого.`);
     } else flash(h.x, h.y, icon);
-    if (sk.restore) { const g = Math.round(resMax() * sk.restore); gainRes(g); log(`${sk.name}: +${g} ${resDef().gen}.`); float(h.x, h.y, `+${g}`, resDef().canvas); }
+    if (sk.restore) { const g = Math.round(resMax() * sk.restore); gainRes(g); log(`${sk.name}: +${fmt(g)} ${resDef().gen}.`); float(h.x, h.y, `+${fmt(g)}`, resDef().canvas); }
     if (sk.heal) heal((rint(sk.heal[0], sk.heal[1]) * lvlMult() + Math.floor(attr(sk.scale || 'SPI') / 2) + Math.round(spellPower() * 0.6)) * power(sk) * NUMK, sk.name);
     if (sk.healPct) heal(maxHp() * sk.healPct, sk.name);
     if (sk.shield) { h.shield = Math.round(sk.shield * lvlMult() * power(sk) * NUMK); h.shieldT = 8; log(`${sk.name}: поглотит ${fmt(h.shield)} урона.`); }
@@ -4535,7 +4539,7 @@ function useSkillCore(i, wx, wy) {
       if (S.pet) {
         const p = S.pet, T = PETS[p.type], dmg = Math.round(petDmg(p) * 3 * (comboNow && comboNow.mult || 1) * aspMult(sk));
         for (const b of S.boars) if (b.alive && cheb(b, p) <= 2) { b.hp -= dmg; b.angry = 1; dealt(dmg, { hit: true, by: sk.name }); float(b.x, b.y, `взрыв ${fmt(dmg)}`, '#ff6b5b', { size: 28, pop: true }); if (b.hp <= 0) killEnemy(b); }
-        log(`${sk.name}: ${T.name} взорвался, нанеся ${dmg} урона врагам вокруг.`); S.pet = null;
+        log(`${sk.name}: ${T.name} взорвался, нанеся ${fmt(dmg)} урона врагам вокруг.`); S.pet = null;
       } else log('Нет питомца.');
     }
     if (sk.petBond) { if (S.pet) { S.pet.bond = sk.petBond.value; S.pet.bondT = sk.petBond.turns; log(`${sk.name}: урон питомца лечит вас (${sk.petBond.value}% на ${sk.petBond.turns} х.).`); } else log('Нет питомца.'); }
@@ -5610,7 +5614,7 @@ function renderInfo() {
   if (cost) parts.push(`<span class="cost" style="color:${resDef().color}">${cost} ${cls().res === 'mana' ? 'MP' : resDef().gen}</span>`);
   if (sk.gain) parts.push(`+${sk.gain} ${resDef().gen}`);
   const r = skillRange(sk); if (sk.target !== 'self' && r > 1) parts.push(`дальность ${r}`);
-  const cd = skillCd(sk); if (cd) parts.push(`перезарядка ${(cd * TICK / 1000).toFixed(1).replace('.', ',')} с`);
+  const cd = skillCd(sk); if (cd) parts.push(`перезарядка ${cdText(cd)}`);
   if (sk.school) parts.push(`школа «${schoolName(sk.school)}»`);
   if (S.hero.lvl < sk.lvl) parts.push(`откроется на ${sk.lvl} ур.`);
   const tip = targeting === i ? (sk.target === 'cell' ? ' Выберите клетку на поле.' : ' Выберите врага на поле.') : '';
@@ -5767,7 +5771,7 @@ function dailyProgress(type, n = 1) {
     if (q.have >= q.need) {
       q.have = q.need; q.done = true;
       const rw = dailyReward(); S.money += rw.money; S.mats.mark = (S.mats.mark || 0) + 1;
-      log(`Ежедневное задание выполнено: «${DAILY_TYPES[type].text(q.need)}». ${rw.xp ? `+${rw.xp} опыта, ` : ''}+${moneyText(rw.money)}, +1 знак вожака.`);
+      log(`Ежедневное задание выполнено: «${DAILY_TYPES[type].text(q.need)}». ${rw.xp ? `+${fmt(rw.xp)} опыта, ` : ''}+${moneyText(rw.money)}, +1 знак вожака.`);
       float(S.hero.x, S.hero.y - 0.7, 'задание дня!', '#86c86e'); SFX.play('win');
       if (rw.xp) gainXp(rw.xp);
     }
@@ -6123,7 +6127,7 @@ function renderPanel() {
   } else if (panel === 'codex') {
     html += topBar('Кодекс');
     html += '<h3>Стихийные реакции</h3><div class="list">'
-      + [['Мороз + огонь', 'таяние ×1,5'], ['Мороз + оружие', 'раскол ×1,6'], ['Мороз по горящему', 'пар: ослепляет'], ['Огонь по яду', 'взрыв яда'], ['Свет по нежити', '×1,5'], ['Оружие по замёрзшему', '×1,3'], ['Оружие по кровоточащему', '+20%']].map(([a, b]) => `<div class="item"><span class="nm"><span class="iname">${a}</span><span class="meta">${b}</span></span></div>`).join('') + '</div>';
+      + [['Огонь по замёрзшему', 'таяние ×1,5, лёд спадает'], ['Оружие по замёрзшему льдом', 'раскол ×1,6, лёд спадает'], ['Мороз по горящему', 'пар ×1,2: гасит горение, враг ослеплён на 3 хода и бьёт мимо'], ['Огонь по яду', 'взрыв яда'], ['Свет по нежити', '×1,5'], ['Оружие по оглушённому (без льда)', '×1,3'], ['Оружие по кровоточащему', '+20%']].map(([a, b]) => `<div class="item"><span class="nm"><span class="iname">${a}</span><span class="meta">${b}</span></span></div>`).join('') + '</div>';
     html += '<h3>Статусы</h3><div class="list">'
       + [['Огонь', 'поджигает цель на 3 хода'], ['Мороз/оглушение', 'цель пропускает ходы'], ['Яд/кровотечение', 'урон каждый ход'], ['Паутина', 'не даёт сойти с места'], ['Слепота (пар)', 'враг бьёт мимо']].map(([a, b]) => `<div class="item"><span class="nm"><span class="iname">${a}</span><span class="meta">${b}</span></span></div>`).join('') + '</div>';
     html += '<h3>Комбо</h3><div class="list">';
