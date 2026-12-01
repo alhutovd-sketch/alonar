@@ -12,6 +12,7 @@ os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.py'), encoding='utf-8').read())
 RES = 80
 BANDS4 = True
+TALL = True
 
 # ---------- the enemies (colours from ENEMY_LOOKS) ----------
 def skeleton():

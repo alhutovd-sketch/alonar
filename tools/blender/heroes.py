@@ -13,6 +13,7 @@ os.makedirs(OUT, exist_ok=True)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.py'), encoding='utf-8').read())
 RES = 80
 BANDS4 = True
+TALL = True
 
 # HERO_GROUPS from the game.
 G = {
@@ -37,48 +38,42 @@ def torus(loc, R, r, col, rot=(0, 0, 0)):
 # ---------- detailed chibi parts ----------
 def face(blush=True):
     sphere((0, 0, HEAD_Z), HEAD_R, 'skin', (1, 0.95, 0.95))
-    for s in (-1, 1):
-        sphere((0.74 * s, 0.02, HEAD_Z - 0.08), 0.15, 'skin', (0.6, 1, 1.1))                    # ears
-        box((0.27 * s, -0.7, HEAD_Z - 0.1), (0.2, 0.06, 0.26), WHITE)                            # eye whites
-        box((0.25 * s, -0.73, HEAD_Z - 0.12), (0.13, 0.06, 0.22), 'eyes')                        # iris
-        box((0.21 * s, -0.76, HEAD_Z - 0.04), (0.05, 0.04, 0.06), WHITE)                         # highlight
-        box((0.27 * s, -0.69, HEAD_Z + 0.12), (0.22, 0.05, 0.05), 'hair3', (0, 0.15 * s, 0))    # brows
-        if blush: box((0.42 * s, -0.62, HEAD_Z - 0.32), (0.14, 0.05, 0.07), '#f2a08a')
-    box((0, -0.73, HEAD_Z - 0.36), (0.14, 0.05, 0.045), '#a8503a')                               # mouth
+    for s_ in (-1, 1):
+        sphere((0.8 * s_, 0.02, HEAD_Z - 0.1), 0.14, 'skin', (0.6, 1, 1.1))                       # ears
+        box((0.3 * s_, -0.74, HEAD_Z + 0.24), (0.22, 0.04, 0.04), 'hair3', (0, 0.12 * s_, 0))    # thin brows
+    anime_eyes('eyes')
+    anime_mouth('#a8503a', '#f4a0a0' if blush else None)
 def hair_detailed(long=False, spiky=False):
-    sphere((0, 0.12, HEAD_Z + 0.13), HEAD_R + 0.07, 'hair', (1.02, 0.98, 0.95))
-    for i, x in enumerate((-0.42, -0.14, 0.14, 0.42)):                                            # bangs as strands
-        cone((x * 1.1, -0.5, HEAD_Z + 0.6), (x * 1.25, -0.72, HEAD_Z + 0.18 - 0.06 * (i % 2)), 0.17, 0.03, 'hair' if i % 2 else 'hair2', flat=0.7)
-    for s in (-1, 1): cone((0.62 * s, -0.2, HEAD_Z + 0.3), (0.7 * s, -0.35, HEAD_Z - 0.35), 0.15, 0.04, 'hair', flat=0.7)   # side locks
-    if spiky:
-        for x, y in ((-0.3, 0.1), (0.05, 0.25), (0.35, 0.05), (0, -0.2)): cone((x, y, HEAD_Z + 0.55), (x * 1.5, y + 0.2, HEAD_Z + 1.0), 0.18, 0.02, 'hair')
-    if long:
-        box((0, 0.42, HEAD_Z - 0.55), (1.12, 0.32, 0.95), 'hair')
-        for x in (-0.35, 0, 0.35): cone((x, 0.5, HEAD_Z - 0.9), (x, 0.55, HEAD_Z - 1.25), 0.15, 0.03, 'hair2', flat=0.6)
+    anime_hair('hair', 'hair2', long=long, spiky=spiky)
+    if long:   # extra volume: wavy locks over the shoulders and down the back
+        for s_ in (-1, 1):
+            for k, (x, y, z0, z1) in enumerate(((0.72, 0.05, HEAD_Z - 0.2, HEAD_Z - 1.25), (0.6, 0.3, HEAD_Z - 0.1, HEAD_Z - 1.4))):
+                cone((x * s_, y, z0), (x * s_ * 1.1, y + 0.05, z1), 0.2, 0.04, 'hair' if k else 'hair2', flat=0.8)
+    box((0.42, -0.62, HEAD_Z + 0.32), (0.22, 0.05, 0.08), '#ff7aa8', (0, 0.4, 0))   # hair clip
 def body_tunic(belt=LEATHER, buckle=GOLD, pouch=True):
-    cone((0, 0, 0.55), (0, 0, 1.6), 0.5, 0.42, 'tunic')
-    torus((0, 0, 1.6), 0.4, 0.07, 'tunic3'); torus((0, 0, 0.58), 0.5, 0.06, 'tunic3')           # collar, hem
-    box((0, -0.43, 1.25), (0.08, 0.05, 0.5), 'tunic3')                                            # front seam
-    cyl((0, 0, 0.8), (0, 0, 0.93), 0.52, belt); box((0, -0.52, 0.865), (0.18, 0.06, 0.16), buckle)
-    if pouch: box((0.38, -0.36, 0.72), (0.2, 0.12, 0.22), LEATHER, (0, 0, -0.6))
+    # oversized hoodie: flared hem, hood resting on the back, drawstrings and a kangaroo pocket
+    cone((0, 0, 0.56), (0, 0, 1.6), 0.62, 0.42, 'tunic')
+    torus((0, 0, 0.58), 0.62, 0.06, 'tunic3')                                        # hem band
+    sphere((0, 0.38, 1.55), 0.36, 'tunic2', (1.2, 0.7, 0.8))                         # hood on the back
+    torus((0, 0, 1.6), 0.4, 0.08, 'tunic2')                                          # collar
+    for x in (-0.1, 0.1): cyl((x, -0.43, 1.55), (x, -0.5, 1.2), 0.025, '#f4f2f8')   # drawstrings
+    box((0, -0.55, 0.9), (0.5, 0.06, 0.26), 'tunic3')                               # kangaroo pocket
+    if pouch: box((0.42, -0.4, 0.6), (0.18, 0.12, 0.2), LEATHER, (0, 0, -0.6))
 def body_robe(trim='tunic3', sash=None):
-    cone((0, 0, 0.02), (0, 0, 1.6), 0.72, 0.42, 'tunic')
-    torus((0, 0, 0.1), 0.7, 0.07, trim); torus((0, 0, 1.6), 0.4, 0.07, trim)
-    box((0, -0.55, 0.8), (0.1, 0.06, 1.45), trim, (math.radians(-12), 0, 0))
-    if sash: cyl((0, 0, 0.92), (0, 0, 1.04), 0.53, sash)
-    for x in (-0.2, 0.2): box((x, -0.6, 0.05), (0.2, 0.22, 0.1), DARK)
+    # long coat to the knee, open over slim legs
+    cone((0, 0, 0.3), (0, 0, 1.6), 0.66, 0.42, 'tunic')
+    torus((0, 0, 0.32), 0.66, 0.06, trim); torus((0, 0, 1.6), 0.4, 0.08, trim)
+    box((0, -0.56, 0.95), (0.08, 0.06, 1.25), trim, (math.radians(-10), 0, 0))
+    sphere((0, 0.38, 1.55), 0.36, 'tunic2', (1.2, 0.7, 0.8))                         # hood on the back
+    if sash: cyl((0, 0, 0.92), (0, 0, 1.04), 0.55, sash)
+    legs_boots()
 def legs_boots():
-    for x in (-0.2, 0.2):
-        cyl((x, 0, 0.62), (x, 0, 0.3), 0.15, 'pants')
-        cyl((x, 0, 0.34), (x, -0.02, 0.1), 0.17, 'pants3')                                        # boot
-        torus((x, 0, 0.35), 0.17, 0.04, 'pants2')                                                 # cuff
-        box((x, -0.1, 0.07), (0.26, 0.4, 0.14), 'pants3'); box((x, -0.1, 0.01), (0.27, 0.42, 0.03), DARK)   # foot + sole
+    # slim long legs and chunky sneakers with a thick white sole
+    for x in (-0.18, 0.18):
+        cyl((x, 0, 0.62), (x, 0, 0.14), 0.11, 'pants')
+        sneakers(x, 'pants3', '#f4f2f8', '#ff8ac0')
 def arms_detailed(sleeve='tunic', glove=None):
-    for s in (-1, 1):
-        sphere((0.5 * s, 0, 1.45), 0.17, sleeve)
-        cyl((0.5 * s, 0, 1.45), (0.62 * s, -0.12, 0.92), 0.13, sleeve)
-        torus((0.62 * s, -0.12, 0.95), 0.13, 0.04, 'tunic3')
-        sphere((0.64 * s, -0.16, 0.82), 0.14, glove or 'skin')
+    arms(sleeve, glove or 'skin', cuff='tunic3')
 def emblem(col, kind='cross', z=1.2):
     if kind == 'cross': box((0, -0.47, z), (0.08, 0.04, 0.3), col); box((0, -0.47, z + 0.05), (0.24, 0.04, 0.08), col)
     elif kind == 'star':
@@ -117,51 +112,56 @@ def gem_sword():
     sword(STEEL, '#5a3a20'); x, y, z = RH
     sphere((x, y - 0.27, z + 0.14), 0.06, '#e03a3a'); box((x, y - 0.27, z + 0.75), (0.05, 0.02, 0.8), '#9aa0ac')
 
+# ---------- one shared street look for every class (after the user's reference sheet) ----------
+WHITE_HOODIE, INK, PINK, CORD = '#f2f0f6', '#2a2540', '#ff7aa8', '#e8e6ee'
+def street_base():
+    for x in (-0.18, 0.18):                                                             # black leggings + pink sneakers
+        cyl((x, 0, 0.62), (x, 0, 0.14), 0.105, 'pants')
+        sneakers(x, PINK, '#f4f2f8', INK)
+    cone((0, 0.02, 0.48), (0, 0, 1.5), 0.66, 0.44, WHITE_HOODIE)                       # oversized white hoodie
+    cone((0, 0, 1.22), (0, 0, 1.5), 0.53, 0.44, 'tunic')                               # coloured yoke over the shoulders
+    for s_ in (-1, 1): box((0.52 * s_, -0.05, 0.85), (0.14, 0.7, 0.55), 'tunic', (0, 0.15 * s_, 0))   # side panels
+    box((0, -0.5, 1.12), (0.22, 0.04, 0.22), 'tunic', (0, math.radians(45), 0))          # diamond on the chest
+    box((0, -0.56, 0.78), (0.52, 0.05, 0.28), '#dcd8e8')                                 # kangaroo pocket
+    sphere((0, 0.44, 1.38), 0.34, 'tunic', (1.15, 0.6, 0.75))                            # hood down on the back
+    torus((0, 0, 1.5), 0.36, 0.07, WHITE_HOODIE)                                        # collar
+    for x in (-0.1, 0.1): cyl((x, -0.43, 1.48), (x, -0.52, 1.1), 0.025, CORD)           # drawstrings
+    for s_ in (-1, 1):
+        box((0.28 * s_, -0.42, 1.3), (0.08, 0.05, 0.75), PINK, (0, -0.12 * s_, 0))       # backpack straps
+        cyl((0.62 * s_, -0.05, 0.6), (0.62 * s_, -0.05, 0.46), 0.035, INK)              # hanging strap ends
+        sphere((0.52 * s_, 0, 1.45), 0.2, 'tunic')                                       # balloon sleeves: colour on top,
+        sphere((0.6 * s_, -0.06, 1.1), 0.22, INK, (1, 1, 1.35))                          # dark band below
+        torus((0.63 * s_, -0.12, 0.93), 0.11, 0.045, WHITE_HOODIE)                       # white cuff
+        sphere((0.64 * s_, -0.16, 0.8), 0.12, 'skin')
+    face(); hair_detailed(long=True)
+    for s_ in (-1, 1):                                                                   # extra volume of long wavy hair
+        cone((0.5 * s_, 0.35, HEAD_Z - 0.2), (0.62 * s_, 0.42, HEAD_Z - 1.55), 0.26, 0.05, 'hair2', flat=0.8)
+    cone((0, 0.45, HEAD_Z - 0.3), (0, 0.5, HEAD_Z - 1.65), 0.36, 0.06, 'hair', flat=0.6)
+
 def mage():
-    body_robe('tunic3', sash=GOLD); arms_detailed(); face(); hair_detailed(); wizard_hat(); emblem(GOLD, 'star', 1.25)
-    staff('#5ad0ff', '#6a4a2a'); x, y, z = RH; torus((x - 0.08, y - 0.2, 2.32), 0.2, 0.03, GOLD)
+    street_base(); staff('#5ad0ff', '#6a4a2a'); x, y, z = RH; torus((x - 0.08, y - 0.2, 2.32), 0.2, 0.03, GOLD)
 def warrior():
-    legs_boots(); body_tunic(); arms_detailed(glove=LEATHER)
-    for s in (-1, 1):
-        sphere((0.56 * s, 0, 1.5), 0.27, 'hair', (1, 1, 0.8))
-        for k in (-1, 1): sphere((0.56 * s + 0.12 * k, -0.2, 1.62), 0.035, GOLD)                 # rivets
-    face(); sphere((0, 0.2, HEAD_Z + 0.2), HEAD_R + 0.06, 'hair', (1.04, 0.95, 0.92)); box((0, -0.56, HEAD_Z + 0.46), (1.0, 0.24, 0.2), 'hair3', (math.radians(-20), 0, 0))
-    box((0, -0.78, HEAD_Z + 0.12), (0.09, 0.06, 0.36), 'hair3'); cone((0, 0.3, HEAD_Z + 0.85), (0, 0.75, HEAD_Z + 0.95), 0.12, 0.03, '#c03020')   # nose guard, plume
-    gem_sword(); shield('#9c2e20', STEEL, GOLD)
+    street_base(); gem_sword(); shield('#9c2e20', STEEL, GOLD)
 def paladin():
-    legs_boots(); armor('tunic', 'hair', 'pants3'); arms_detailed(glove=STEEL); cape('pants'); emblem(GOLD, 'cross', 1.2)
-    face(); hair_detailed(); mace('#e8d070', '#6a4a2a'); shield('#d8dde6', GOLD, GOLD)
-    x, y, z = LH; box((x, y - 0.36, z + 0.2), (0.08, 0.03, 0.42), GOLD); box((x, y - 0.36, z + 0.26), (0.3, 0.03, 0.08), GOLD)   # cross on the shield
+    street_base(); mace('#e8d070', '#6a4a2a'); shield('#d8dde6', GOLD, GOLD)
+    x, y, z = LH; box((x, y - 0.36, z + 0.2), (0.08, 0.03, 0.42), GOLD); box((x, y - 0.36, z + 0.26), (0.3, 0.03, 0.08), GOLD)
 def priest():
-    body_robe('pants', sash=GOLD); arms_detailed(); face(); hair_detailed(long=True)
-    for x in (-0.2, 0.2): box((x, -0.52, 1.0), (0.12, 0.05, 1.0), GOLD, (math.radians(-10), 0, 0))   # stole
-    staff('#ffe070', '#e8d8a0')
+    street_base(); staff('#ffe070', '#e8d8a0')
     for s in (-1, 1): box((-0.72 + 0.16 * s, -0.36, 2.0), (0.22, 0.06, 0.07), GOLD)
-    sphere((0, 0.2, HEAD_Z + 0.95), 0.48, '#fff2a0', (1, 0.3, 0.25))                              # halo
+    sphere((0, 0.2, HEAD_Z + 0.95), 0.48, '#fff2a0', (1, 0.3, 0.25))                     # halo
 def ranger():
-    legs_boots(); body_tunic(); arms_detailed(glove=LEATHER); quiver()
-    face(); hood_back('hair'); box((0, -0.62, HEAD_Z + 0.42), (0.95, 0.2, 0.22), 'hair', (math.radians(-20), 0, 0))
-    cone((0.45, 0.2, HEAD_Z + 0.5), (0.85, 0.35, HEAD_Z + 0.9), 0.06, 0.02, '#e04030', flat=0.4)    # feather
-    bow()
+    street_base(); quiver(); bow()
 def robber():
-    legs_boots(); body_tunic(pouch=False); arms_detailed(glove=DARK)
-    for dx in (-0.3, 0.3): box((dx, -0.48, 0.75), (0.08, 0.06, 0.3), STEEL)                          # throwing knives on the belt
-    face(blush=False); hair_detailed(spiky=True); box((0, -0.62, HEAD_Z - 0.38), (0.9, 0.3, 0.28), 'hair3')   # mask
-    box((0, 0.05, HEAD_Z + 0.48), (1.5, 1.5, 0.1), 'hair3'); cone((0.55, 0.55, HEAD_Z + 0.4), (0.85, 0.95, HEAD_Z - 0.1), 0.08, 0.02, 'hair3', flat=0.4)
-    dagger(STEEL, '#4a3020'); dagger_left()
+    street_base(); dagger(STEEL, '#4a3020'); dagger_left()
 def druid():
-    legs_boots(); body_tunic(belt='#5a3a20'); arms_detailed(); cape('tunic3')
-    for s in (-1, 1): sphere((0.56 * s, -0.05, 1.55), 0.16, '#5ab04a', (1.2, 0.8, 0.5))             # leaf pauldrons
-    face(); hair_detailed(long=True); antlers(); staff('#7ad05a', '#6a4a2a', top='claw')
+    street_base(); antlers(); staff('#7ad05a', '#6a4a2a', top='claw')
 def summoner():
-    body_robe('pants', sash=GOLD); arms_detailed(); face(); hair_detailed(long=True); emblem('#e0c8ff', 'star', 1.25)
-    staff('#c8a0ff', '#4a3a60'); sphere((0.95, -0.35, 1.25), 0.2, '#e0c8ff')
+    street_base(); staff('#c8a0ff', '#4a3a60'); sphere((0.95, -0.35, 1.25), 0.2, '#e0c8ff')
     torus((0.95, -0.35, 1.25), 0.3, 0.025, '#c8a0ff', (math.radians(70), 0, 0))
 def necromancer():
-    body_robe('pants3', sash='#5a4a6a'); arms_detailed(); cape('pants'); emblem('#ece6d2', 'skull', 1.25)
-    face(blush=False); hair_detailed(long=True); hood_back('pants', peak=False)
-    staff('#ece6d2', '#3a3a42', top='skull')
+    street_base(); staff('#ece6d2', '#3a3a42', top='skull')
 
+for _n in ('face', 'hair_detailed', 'hood_back', 'wizard_hat', 'antlers'): globals()[_n] = headpart(globals()[_n])
 HEROES = {k: globals()[k] for k in ('mage', 'warrior', 'paladin', 'priest', 'ranger', 'robber', 'druid', 'summoner', 'necromancer')}
 fronts = []
 for cid, build in HEROES.items():

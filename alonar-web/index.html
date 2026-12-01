@@ -98,10 +98,6 @@ button.chip { background: none; cursor: pointer; }
 .skillinfo .cost { font-family: var(--f-mono); }
 
 .stage { position: relative; border: 1px solid var(--khaki-dim); background: #000; aspect-ratio: 1; width: min(100%, max(320px, calc(100dvh - 330px))); max-width: 100%; margin-inline: auto; }
-.camctl { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: 4px; }
-.camctl button { font: 600 18px/1 var(--f-mono); width: 34px; height: 34px; border-radius: 8px; border: 1px solid rgba(240,230,140,.4); background: rgba(20,19,15,.7); color: var(--khaki); cursor: pointer; }
-.camctl button:hover { background: rgba(60,56,44,.85); }
-#field3d { position: absolute; inset: 0; width: 100%; height: 100%; display: none; image-rendering: pixelated; }
 #field { position: relative; z-index: 1; display: block; width: 100%; height: 100%; image-rendering: auto; touch-action: manipulation; cursor: pointer; }
 .panel { position: absolute; z-index: 3; inset: 0; background: var(--panel); overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
 .panel h2 { margin: 0; font: 600 20px var(--f-display); color: var(--khaki); letter-spacing: .03em; text-wrap: balance; }
@@ -126,7 +122,7 @@ button.chip { background: none; cursor: pointer; }
 .cls .bl { font-size: 13px; display: block; }
 .cls .st { font: 12px var(--f-mono); color: var(--muted); }
 .cls { position: relative; }
-.cls .portrait { position: absolute; right: 8px; top: 30px; width: 48px; height: 48px; image-rendering: auto; }
+.cls .portrait { position: absolute; right: 8px; top: 30px; width: 48px; height: 48px; image-rendering: auto; object-fit: cover; object-position: top; }
 .cls .bl { padding-right: 52px; min-height: 3.6em; }
 .cls .icons { display: flex; gap: 3px; flex-wrap: wrap; }
 .cls .icons img { width: 22px; height: 22px; image-rendering: auto; border: 1px solid var(--line); }
@@ -161,7 +157,7 @@ button.chip { background: none; cursor: pointer; }
 .chip.loc { color: var(--khaki); }
 .hero-row.on { background: color-mix(in srgb, var(--khaki) 6%, transparent); }
 .hero-nm { display: flex; gap: 10px; align-items: center; }
-.portrait-sm { width: 40px; height: 40px; image-rendering: auto; flex: none; border: 1px solid var(--line); background: var(--well); }
+.portrait-sm { width: 40px; height: 40px; image-rendering: auto; object-fit: cover; object-position: top; flex: none; border: 1px solid var(--line); background: var(--well); }
 .namefield { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 600 14px var(--f-display); color: var(--khaki-dim); }
 .namefield input { font: 15px var(--f-body); background: var(--well); color: var(--text); border: 1px solid var(--line); padding: 6px 10px; min-width: 0; flex: 1 1 180px; }
 .namefield input:focus-visible { outline: 2px solid var(--khaki); outline-offset: 1px; }
@@ -331,7 +327,7 @@ details.help summary { border-radius: var(--r-s); }
 <div class="game">
   <header>
     <h1>Alonar</h1>
-    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="v3Btn" class="tog" type="button" title="Трёхмерный вид поля">3D</button><button id="musBtn" class="tog" type="button">музыка</button><button id="orderBtn" class="tog" type="button" title="Переставить навыки по слотам">порядок</button></div></div>
+    <div class="hdr"><div class="who" id="who">Выбор героя</div><div class="audio"><button id="sfxBtn" class="tog" type="button">звук</button><button id="musBtn" class="tog" type="button">музыка</button><button id="orderBtn" class="tog" type="button" title="Переставить навыки по слотам">порядок</button></div></div>
   </header>
 
   <div class="bars">
@@ -1388,63 +1384,65 @@ const HERO_GROUPS = {
   skin:  ['#fcdaac', '#ecb284', '#d48e54'],
   eyes:  ['#2c466c'],
 };
+// Every class shares one street look (dark wavy hair, black leggings, rose eyes); the hoodie colour tells the class apart.
+// Class and skin colours are pastel (light tones lifted, shadows leaning lavender).
 const LOOKS = {
-  mage:    { tunic: ['#8fb4ff', '#5a82e6', '#3656ad', '#1d2f6b'] },
-  warrior: { hair: ['#eef2f6', '#c4ccd6', '#8e98a6', '#59616e'], tunic: ['#f07a5a', '#d24a32', '#9c2e20', '#5e1a12'], pants: ['#9a7a58', '#6e5238', '#4a3624', '#2c2016'] },
-  paladin: { hair: ['#fff4b0', '#f2d258', '#c9a032', '#7e5e1a'], tunic: ['#ffffff', '#d8dde6', '#a2aab8', '#5e6678'], pants: ['#6a8ae0', '#3e5eb8', '#2a4088', '#182850'] },
-  priest:  { hair: ['#a8845e', '#86643f', '#62472c', '#3e2c1c'], tunic: ['#ffffff', '#ebe8f4', '#bdb8d2', '#77739a'], pants: ['#ffffff', '#ebe8f4', '#bdb8d2', '#77739a'] },
-  ranger:  { hair: ['#8ec46a', '#6a9c46', '#4a7430', '#2c4a1c'], tunic: ['#c89a62', '#a07444', '#74522e', '#46301a'], pants: ['#7a8a4a', '#5a6a34', '#3e4a24', '#262e16'] },
-  robber:  { hair: ['#5c5664', '#46404e', '#322e3a', '#1e1b24'], tunic: ['#8a6aa8', '#664a84', '#46325e', '#2a1e3a'], pants: ['#4e4e58', '#3a3a42', '#28282e', '#18181c'] },
-  druid:   { hair: ['#7a5a34', '#5a3e24', '#3e2a18', '#241810'], tunic: ['#7ad18a', '#54b06a', '#3a8a4e', '#226032'], pants: ['#8a7a4a', '#6a5a34', '#4a3e24', '#2c2416'] },
-  summoner:{ hair: ['#c8b0ff', '#9a80d8', '#6a50a8', '#3e2a68'], tunic: ['#b08ae8', '#8460c0', '#584090', '#302058'], pants: ['#6a5a88', '#4a3e60', '#322840', '#1c1624'] },
-  necromancer:{ hair: ['#d8d8d0', '#b8b8b0', '#888880', '#585850'], tunic: ['#7ad17a', '#54a854', '#3a7a3c', '#1e4e22'], pants: ['#3a3a42', '#2a2a30', '#1c1c20', '#101014'] },
+  mage: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#a8c4ff', '#7e9eec', '#3f59ae', '#2b3977'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  warrior: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#f3977e', '#dc725f', '#93383a', '#60282e'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  paladin: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#ffe7a0', '#f2cf6e', '#b89048', '#7c6030'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  priest: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#ffc6d6', '#f4a0b8', '#b86a88', '#7c4660'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  ranger: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#d4b085', '#b5936d', '#725645', '#4c3a35'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  robber: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#a48bbb', '#88729f', '#4c3c6d', '#362b4f'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  druid: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#97dba4', '#7ac18b', '#438460', '#2f6149'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  summoner: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#c1a4ed', '#9f83ce', '#5b4796', '#3a2d68'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
+  necromancer: { hair: ['#3c3854', '#2e2a44', '#221f34', '#171524'], tunic: ['#97db97', '#7abb7a', '#437751', '#2c533c'], pants: ['#3a3850', '#2a283c', '#1e1c2c', '#14131e'], eyes: ['#d84a6a'] },
 };
 // Skins: 3 per class (default + two unlockable variants dropped by bosses).
 const SKINS = {
   mage: {
     classic: { name: 'Классический' },
-    frost:   { name: 'Ледяной', look: { tunic: ['#cfe8ff', '#8fb8ff', '#5a82d0', '#36508e'], pants: ['#5a82d0', '#3e5ea8', '#2a4080', '#182858'] } },
-    shadow:  { name: 'Тёмный', look: { tunic: ['#c0a0e0', '#9060c0', '#603890', '#381e58'], pants: ['#5a3a70', '#40284e', '#281a30', '#16101c'] } },
+    frost:   { name: 'Ледяной', look: { tunic: ['#daedff', '#a8c8ff', '#5d7dca', '#3f5494'], pants: ['#7e9eda', '#6881bb', '#364789', '#273468'] } },
+    shadow:  { name: 'Тёмный', look: { tunic: ['#ceb5e7', '#a883ce', '#624196', '#412b68'], pants: ['#7e658f', '#6a5775', '#342847', '#252037'] } },
   },
   warrior: {
     classic: { name: 'Классический' },
-    blood:   { name: 'Кровавый', look: { tunic: ['#ff8060', '#d04a32', '#9c2e20', '#5e1a12'], pants: ['#8a4a38', '#5e3226', '#3e2018', '#24120e'] } },
-    steel:   { name: 'Стальной', look: { tunic: ['#d0d8e0', '#98a8b8', '#5e6878', '#323a44'], pants: ['#5a626c', '#3e444c', '#262a30', '#141618'] } },
+    blood:   { name: 'Кровавый', look: { tunic: ['#ff9c83', '#da725f', '#93383a', '#60282e'], pants: ['#a47264', '#815f56', '#462d33', '#31212b'] } },
+    steel:   { name: 'Стальной', look: { tunic: ['#dae1e7', '#afbbc8', '#606882', '#3c4257'], pants: ['#7e858c', '#686d73', '#323547', '#232533'] } },
   },
   paladin: {
     classic: { name: 'Классический' },
-    dawn:    { name: 'Рассветный', look: { tunic: ['#ffe0a0', '#e8b860', '#a8842a', '#5e4a0a'], pants: ['#8a7a4a', '#5e5234', '#3a3220', '#201c10'] } },
-    night:   { name: 'Ночной', look: { tunic: ['#a0a8d0', '#6878b0', '#3e4a80', '#1e2850'], pants: ['#3a4268', '#282e4a', '#181c2e', '#0c0e18'] } },
+    dawn:    { name: 'Рассветный', look: { tunic: ['#ffe7b5', '#edc883', '#9d7f42', '#604f28'], pants: ['#a49772', '#817861', '#433c3a', '#2d2a2d'] } },
+    night:   { name: 'Ночной', look: { tunic: ['#b5bbda', '#8996c1', '#464f89', '#2c3461'], pants: ['#656c89', '#575c72', '#272a45', '#1d1e33'] } },
   },
   priest: {
     classic: { name: 'Классический' },
-    golden:  { name: 'Золотой', look: { tunic: ['#fff3c0', '#e8d070', '#a8902a', '#5e4e0a'], pants: ['#8a7a4a', '#5e5234', '#3a3220', '#201c10'] } },
-    dusk:    { name: 'Сумеречный', look: { tunic: ['#b0a0d0', '#7868b0', '#4a3e80', '#262050'], pants: ['#3a3268', '#28224a', '#18142e', '#0c0a18'] } },
+    golden:  { name: 'Золотой', look: { tunic: ['#fff6ce', '#edda8f', '#9d8942', '#605328'], pants: ['#a49772', '#817861', '#433c3a', '#2d2a2d'] } },
+    dusk:    { name: 'Сумеречный', look: { tunic: ['#c1b5da', '#9689c1', '#504689', '#322d61'], pants: ['#655f89', '#575372', '#272345', '#1d1b33'] } },
   },
   ranger: {
     classic: { name: 'Классический' },
-    moss:    { name: 'Мшистый', look: { tunic: ['#a0d080', '#6ab84e', '#3e8a2a', '#205a10'], pants: ['#5a7a3a', '#3e5426', '#283a18', '#141e0c'] } },
-    sand:    { name: 'Пустынный', look: { tunic: ['#e0c890', '#b89850', '#80682a', '#463a0e'], pants: ['#8a7a4a', '#5e5234', '#3a3220', '#201c10'] } },
+    moss:    { name: 'Мшистый', look: { tunic: ['#b5da9c', '#8bc875', '#468442', '#2d5d2d'], pants: ['#7e9765', '#687a56', '#344233', '#232b2a'] } },
+    sand:    { name: 'Пустынный', look: { tunic: ['#e7d4a8', '#c8af76', '#7c6842', '#4c422b'], pants: ['#a49772', '#817861', '#433c3a', '#2d2a2d'] } },
   },
   robber: {
     classic: { name: 'Классический' },
-    crimson: { name: 'Багровый', look: { tunic: ['#e07878', '#b04848', '#782a2a', '#461414'], pants: ['#5a3232', '#3e2222', '#261414', '#120a0a'] } },
-    shadow:  { name: 'Теневой', look: { tunic: ['#707078', '#4e4e56', '#303036', '#18181c'], pants: ['#38383e', '#26262a', '#161618', '#0a0a0c'] } },
+    crimson: { name: 'Багровый', look: { tunic: ['#e79696', '#c17070', '#753542', '#4c2330'], pants: ['#7e5f5f', '#685353', '#322330', '#221b28'] } },
+    shadow:  { name: 'Теневой', look: { tunic: ['#8f8f96', '#75757b', '#3a3a4c', '#272637'], pants: ['#646468', '#565659', '#252533', '#1b1b2a'] } },
   },
   druid: {
     classic: { name: 'Классический' },
-    autumn:  { name: 'Осенний', look: { tunic: ['#e0b060', '#b8882a', '#7e5e10', '#463406'], pants: ['#8a6a38', '#5e4824', '#3a2c14', '#1c1408'] } },
-    blossom: { name: 'Цветущий', look: { tunic: ['#ffb0d0', '#e878a8', '#b04878', '#6e1e48'], pants: ['#7a4a68', '#543248', '#34202c', '#181014'] } },
+    autumn:  { name: 'Осенний', look: { tunic: ['#e7c183', '#c8a259', '#7a602d', '#4c3d25'], pants: ['#a48b64', '#817054', '#433730', '#2a2326'] } },
+    blossom: { name: 'Цветущий', look: { tunic: ['#ffc1da', '#ed96bb', '#a34e82', '#6d2b5b'], pants: ['#977289', '#7a5f70', '#3e2d44', '#272030'] } },
   },
   summoner: {
     classic: { name: 'Классический' },
-    arcane:  { name: 'Арканный', look: { tunic: ['#a0e8ff', '#68b8e8', '#3880b0', '#104a78'], pants: ['#386088', '#264060', '#162838', '#0a141c'] } },
-    void:    { name: 'Пустотный', look: { tunic: ['#b0a0e8', '#7868c0', '#463e90', '#221e5e'], pants: ['#3a3270', '#26224e', '#161430', '#0a0a1c'] } },
+    arcane:  { name: 'Арканный', look: { tunic: ['#b5edff', '#89c8ed', '#417cb0', '#204f82'], pants: ['#6483a2', '#566a83', '#25344e', '#1b2337'] } },
+    void:    { name: 'Пустотный', look: { tunic: ['#c1b5ed', '#9689ce', '#4c4696', '#2f2b6d'], pants: ['#655f8f', '#565375', '#252347', '#1b1b37'] } },
   },
   necromancer: {
     classic: { name: 'Классический' },
-    bone:  { name: 'Костяной', look: { tunic: ['#e8e8d8', '#c0c0b0', '#8a8a78', '#4a4a3c'], pants: ['#6a6a58', '#48483a', '#2a2a20', '#12120c'] } },
-    lich:  { name: 'Лич', look: { tunic: ['#7ad17a', '#54a854', '#3a7a3c', '#1e4e22'], pants: ['#d8e8c0', '#a8c088', '#789060', '#3a4a28'] } },
+    bone:  { name: 'Костяной', look: { tunic: ['#edede1', '#cecec1', '#848482', '#504f51'], pants: ['#8b8b7d', '#707065', '#36353a', '#22212a'] } },
+    lich:  { name: 'Лич', look: { tunic: ['#97db97', '#7abb7a', '#437751', '#2c533c'], pants: ['#e1edce', '#bbcea2', '#75896e', '#434f40'] } },
   },
 };
 const SKIN_KEY = 'alonar_skins';
@@ -4038,7 +4036,7 @@ function rtPump(now) {
   else nextTick = now + TICK;
   if (!S || panel || !heroCanAct()) return;
   if (pendingAct) { const a = pendingAct; pendingAct = null; a(); return; }
-  if (held.size && !walk) { const k = [...held].pop(); if (KEYS[k]) tryStep(...viewMove(...KEYS[k])); }
+  if (held.size && !walk) { const k = [...held].pop(); if (KEYS[k]) tryStep(...KEYS[k]); }
 }
 // What used to end the hero's turn: the world no longer waits for it, so only the screen and the save are refreshed.
 function endTurn() { if (!S) return; explore(); checkAch(); saveSoon(); render(); }
@@ -4783,347 +4781,10 @@ const SFX = (() => {
 
 // ---------- drawing ----------
 const cv = $('field'), ctx = cv.getContext('2d');
-function drawTile(img, sx, sy) { spr(img, sx, sy, TILE, TILE); }
-// ======================= 3D view (WebGL) =======================
-// The game logic is unchanged; only drawing differs. WebGL draws the world: the ground, mountain blocks, upright trees,
-// houses and graves, and every character as a camera-facing billboard with a ground shadow. The 2D canvas stays on top
-// (transparent) for bars, numbers, labels, particles and weather, placed through the same 3D projection.
-const G3 = { on: false, ok: false, gl: null, cv: null, prog: null, loc: {}, buf: null, white: null, texCache: new Map(), map: null, mapKey: '',
-  vp: null, inv: null, eye: [0, 0, 0], W: 720, H: 720, yaw: 0, yawT: 0, zoom: 1, right: [1, 0, 0], fwd: [0, 0, -1], ups: [], bills: [], soft: [], ground: [], pick: [], fog: [0.62, 0.74, 0.86] };
-// Colours for the 3D models: trunks and fir tiers per land.
-const TREE_PAL = {
-  null:    { trunk: '#6b4a2b', c: ['#2f7a3a', '#3c8f45'], top: '#4aa552' },
-  forest:  { trunk: '#4e3420', c: ['#1f5a32', '#2a6e3c'], top: '#368248' },
-  dry:     { trunk: '#7a5a34', c: ['#6e7a34', '#808c3e'], top: '#94a04a' },
-  grave:   { trunk: '#4a3a30', c: ['#2e4a3e', '#38584a'], top: '#426656' },
-  snow:    { trunk: '#5a4232', c: ['#2e5a4a', '#386a58'], top: '#eef4f8' },
-  cursed:  { trunk: '#3a2430', c: ['#4a2a4a', '#5a3258'], top: '#6e3c66' },
-  dungeon: { trunk: '#3a2e28', c: ['#2a3a34', '#34463e'], top: '#3e5248' },
-};
-const MODEL_COLORS = [...new Set([...Object.values(TREE_PAL).flatMap((t) => [t.trunk, ...t.c, t.top]),
-  '#5a3e26', '#3e6a4a', '#f0e4c8', '#5e2418', '#2e3850', '#7a7a72', '#4a4038', '#eef4f8', '#dccaa0', '#8a7a62', '#a0402c', '#7c2e20', '#4e5c7a', '#3c4862', '#cdb88c', '#5a3a22', '#9ec8e8', '#7a6a5a', '#6a6a70', '#9a9aa2'])];
-const FOG = { null: [0.62, 0.74, 0.86], forest: [0.33, 0.45, 0.40], dry: [0.86, 0.76, 0.56], grave: [0.30, 0.31, 0.38], snow: [0.88, 0.91, 0.96], cursed: [0.30, 0.16, 0.22], dungeon: [0.05, 0.04, 0.08] };
-// ---- tiny matrix helpers (column-major, like WebGL) ----
-const m4 = {
-  persp(fov, a, n, f) { const t = 1 / Math.tan(fov / 2), nf = 1 / (n - f); return [t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]; },
-  look(e, c, u) {
-    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2]; let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
-    let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
-    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
-    return [xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1];
-  },
-  mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
-  inv(m) {
-    const [a00, a01, a02, a03, a10, a11, a12, a13, a20, a21, a22, a23, a30, a31, a32, a33] = m;
-    const b00 = a00 * a11 - a01 * a10, b01 = a00 * a12 - a02 * a10, b02 = a00 * a13 - a03 * a10, b03 = a01 * a12 - a02 * a11, b04 = a01 * a13 - a03 * a11, b05 = a02 * a13 - a03 * a12;
-    const b06 = a20 * a31 - a21 * a30, b07 = a20 * a32 - a22 * a30, b08 = a20 * a33 - a23 * a30, b09 = a21 * a32 - a22 * a31, b10 = a21 * a33 - a23 * a31, b11 = a22 * a33 - a23 * a32;
-    const d = 1 / (b00 * b11 - b01 * b10 + b02 * b09 + b03 * b08 - b04 * b07 + b05 * b06);
-    return [(a11 * b11 - a12 * b10 + a13 * b09) * d, (a02 * b10 - a01 * b11 - a03 * b09) * d, (a31 * b05 - a32 * b04 + a33 * b03) * d, (a22 * b04 - a21 * b05 - a23 * b03) * d,
-      (a12 * b08 - a10 * b11 - a13 * b07) * d, (a00 * b11 - a02 * b08 + a03 * b07) * d, (a32 * b02 - a30 * b05 - a33 * b01) * d, (a20 * b05 - a22 * b02 + a23 * b01) * d,
-      (a10 * b10 - a11 * b08 + a13 * b06) * d, (a01 * b08 - a00 * b10 - a03 * b06) * d, (a30 * b04 - a31 * b02 + a33 * b00) * d, (a21 * b02 - a20 * b04 - a23 * b00) * d,
-      (a11 * b07 - a10 * b09 - a12 * b06) * d, (a00 * b09 - a01 * b07 + a02 * b06) * d, (a31 * b01 - a30 * b03 - a32 * b00) * d, (a20 * b03 - a21 * b01 + a22 * b00) * d];
-  },
-  xf(m, x, y, z, w = 1) { return [m[0] * x + m[4] * y + m[8] * z + m[12] * w, m[1] * x + m[5] * y + m[9] * z + m[13] * w, m[2] * x + m[6] * y + m[10] * z + m[14] * w, m[3] * x + m[7] * y + m[11] * z + m[15] * w]; },
-};
-function g3Init() {
-  const host = $('field'), c = document.createElement('canvas'); c.id = 'field3d'; c.width = host.width; c.height = host.height; c.setAttribute('aria-hidden', 'true');
-  host.parentNode.insertBefore(c, host);
-  const gl = c.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
-  if (!gl) { c.remove(); return false; }
-  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
-  const p = gl.createProgram();
-  gl.attachShader(p, sh(gl.VERTEX_SHADER, `attribute vec3 p; attribute vec2 uv; attribute float sh; uniform mat4 vp; uniform mat4 mdl; uniform vec3 eye; varying vec2 v; varying float s; varying float fd;
-    void main(){ vec4 w = mdl * vec4(p, 1.0); gl_Position = vp * w; v = uv; s = sh; fd = distance(w.xyz, eye); }`));
-  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision mediump float; uniform sampler2D t; uniform vec4 tint; uniform vec4 flash; uniform vec3 fogC; uniform vec2 fogR; uniform float cut;
-    varying vec2 v; varying float s; varying float fd;
-    void main(){ vec4 c = texture2D(t, v); if (c.a < cut) discard; vec3 col = c.rgb * s * tint.rgb; col = mix(col, flash.rgb, flash.a);
-      float f = clamp((fd - fogR.x) / (fogR.y - fogR.x), 0.0, 1.0); gl_FragColor = vec4(mix(col, fogC, f * f), c.a * tint.a); }`));
-  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { c.remove(); return false; }
-  gl.useProgram(p);
-  for (const n of ['p', 'uv', 'sh']) G3.loc[n] = gl.getAttribLocation(p, n);
-  for (const n of ['vp', 'mdl', 'eye', 't', 'tint', 'flash', 'fogC', 'fogR', 'cut']) G3.loc[n] = gl.getUniformLocation(p, n);
-  Object.assign(G3, { gl, cv: c, prog: p, W: c.width, H: c.height });
-  G3.buf = gl.createBuffer(); G3.white = g3Tex(cached('white', 2, 2, (x) => { x.fillStyle = '#fff'; x.fillRect(0, 0, 2, 2); }));
-  G3.ok = true;
-  gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  return true;
-}
-function g3Tex(img) {
-  let t = G3.texCache.get(img); if (t) return t;
-  const gl = G3.gl; t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-  const smooth = img.__smooth; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, smooth ? gl.LINEAR : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, smooth ? gl.LINEAR : gl.NEAREST);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  G3.texCache.set(img, t); if (G3.texCache.size > 400) { const k = G3.texCache.keys().next().value; gl.deleteTexture(G3.texCache.get(k)); G3.texCache.delete(k); }
-  return t;
-}
-// Camera: from above and behind the hero, gliding with it.
-function g3Camera(cx, cz) {
-  // ease the yaw toward its target (keys and buttons turn in 45° steps; dragging sets both)
-  let dy = G3.yawT - G3.yaw; G3.yaw += reduced ? dy : dy * 0.18; if (Math.abs(dy) < 0.002) G3.yaw = G3.yawT;
-  const sy = Math.sin(G3.yaw), cy = Math.cos(G3.yaw), z = G3.zoom, d = 6.4 * z, hh = 7.2 * z, la = 0.6;
-  G3.eye = [cx + sy * d, hh, cz + cy * d]; G3.right = [cy, 0, -sy]; G3.fwd = [-sy, 0, -cy];
-  const P = m4.persp(48 * Math.PI / 180, G3.W / G3.H, 0.5, 40 + 10 * z), V = m4.look(G3.eye, [cx - sy * la, 0, cz - cy * la], [0, 1, 0]);
-  G3.vp = m4.mul(P, V); G3.inv = m4.inv(G3.vp);
-}
-function g3Project(x, y, z) { const c = m4.xf(G3.vp, x, y, z); const w = c[3] || 1e-6; return [(c[0] / w * 0.5 + 0.5) * G3.W, (1 - (c[1] / w * 0.5 + 0.5)) * G3.H, w]; }
-// Screen point -> world ground point (y = 0).
-function g3Ground(px, py) {
-  const nx = px / G3.W * 2 - 1, ny = 1 - py / G3.H * 2;
-  const a = m4.xf(G3.inv, nx, ny, -1), b = m4.xf(G3.inv, nx, ny, 1);
-  const p0 = [a[0] / a[3], a[1] / a[3], a[2] / a[3]], p1 = [b[0] / b[3], b[1] / b[3], b[2] / b[3]];
-  const t = p0[1] / (p0[1] - p1[1]); return [p0[0] + (p1[0] - p0[0]) * t, p0[2] + (p1[2] - p0[2]) * t];
-}
-// 2D-compatible anchor for the overlay: [left, top] of a tile-sized box standing on tile (x, y).
-function g3sxy(x, y) { const b = g3Project(x + 0.5, 0, y + 0.5), t = g3Project(x + 0.5, 1, y + 0.5); return [b[0] - TILE / 2, t[1]]; }
-// ---- static world mesh, rebuilt when the land changes ----
-function g3BuildMap() {
-  const key = `v2|${W.L.id}|${W.L.theme}|${W.L.inst || ''}|${N}`; if (G3.mapKey === key && G3.map) return;
-  const names = ['green', 'mountains', 'forest_0', 'road_0_0', 'road_0_1', 'road_0_2', 'house_0', 'house_1', 'grave'];
-  // the atlas: one 40px slot per tile texture, plus a last slot holding an 8x8 grid of flat colours for the 3D models
-  const pal = MODEL_COLORS, slots = names.length + 1;
-  const S0 = 40, atlas = cached(`atlas2|${key}`, S0 * slots, S0, (x) => { x.imageSmoothingEnabled = false; names.forEach((n, i) => { const im = tileImg(n) || sprites[n]; if (im) x.drawImage(im, i * S0, 0, S0, S0); });
-    pal.forEach((c, i) => { x.fillStyle = c; x.fillRect(names.length * S0 + (i % 8) * 5, Math.floor(i / 8) * 5, 5, 5); }); });
-  const uv = (n) => { const i = names.indexOf(n), e = 0.5 / atlas.width; return [i / slots + e, (i + 1) / slots - e]; };
-  const cuv = (c) => { let i = pal.indexOf(c); if (i < 0) i = 0; return [(names.length * S0 + (i % 8) * 5 + 2.5) / atlas.width, (Math.floor(i / 8) * 5 + 2.5) / S0]; };
-  // lit triangle: shade from a fixed sun, normal turned away from the model's centre
-  const LX = -0.42, LY = 0.78, LZ = 0.46; let shMul = 1; const blobs = [];
-  const tri = (a, b, c, col, ctr) => {
-    let nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-    const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    const mx = (a[0] + b[0] + c[0]) / 3 - ctr[0], my = (a[1] + b[1] + c[1]) / 3 - ctr[1], mz = (a[2] + b[2] + c[2]) / 3 - ctr[2];
-    if (nx * mx + ny * my + nz * mz < 0) { nx = -nx; ny = -ny; nz = -nz; }
-    const sh = (0.5 + 0.55 * Math.max(0, nx * LX + ny * LY + nz * LZ)) * shMul; const [u, w] = cuv(col);
-    v.push(...a, u, w, sh, ...b, u, w, sh, ...c, u, w, sh);
-  };
-  const box = (x0, y0, z0, x1, y1, z1, col) => {
-    const c = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], P = (x, y, z) => [x, y, z];
-    const f = [[P(x0, y1, z0), P(x1, y1, z0), P(x1, y1, z1), P(x0, y1, z1)], [P(x0, y0, z1), P(x1, y0, z1), P(x1, y1, z1), P(x0, y1, z1)], [P(x0, y0, z0), P(x1, y0, z0), P(x1, y1, z0), P(x0, y1, z0)],
-      [P(x0, y0, z0), P(x0, y0, z1), P(x0, y1, z1), P(x0, y1, z0)], [P(x1, y0, z0), P(x1, y0, z1), P(x1, y1, z1), P(x1, y1, z0)]];
-    for (const q of f) { tri(q[0], q[1], q[2], col, c); tri(q[0], q[2], q[3], col, c); }
-  };
-  const cone = (cx, cz, r, y0, y1, col, seg = 8, rot = 0) => {
-    const c = [cx, (y0 + y1) / 2, cz];
-    for (let i = 0; i < seg; i++) { const a0 = rot + i / seg * Math.PI * 2, a1 = rot + (i + 1) / seg * Math.PI * 2;
-      tri([cx + Math.cos(a0) * r, y0, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y0, cz + Math.sin(a1) * r], [cx, y1, cz], col, c); }
-  };
-  const hash = (x, y, k) => { let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-  const tp = TREE_PAL[W.L.inst === 'dungeon' ? 'dungeon' : W.L.theme] || TREE_PAL.null;
-  // a fir: trunk and three stacked cones; size, lean and position vary per tile
-  const tree = (x, y) => {
-    const sc = 0.82 + hash(x, y, 1) * 0.38, ox = (hash(x, y, 2) - 0.5) * 0.26, oz = (hash(x, y, 3) - 0.5) * 0.26, cx = x + 0.5 + ox, cz = y + 0.5 + oz, rot = hash(x, y, 4) * 6;
-    const snowy = W.L.theme === 'snow';
-    shMul = 0.86 + hash(x, y, 6) * 0.26;                      // every fir a slightly different shade
-    box(cx - 0.11 * sc, 0, cz - 0.11 * sc, cx + 0.11 * sc, 0.08 * sc, cz + 0.11 * sc, tp.trunk);   // root flare
-    box(cx - 0.065 * sc, 0, cz - 0.065 * sc, cx + 0.065 * sc, 0.44 * sc, cz + 0.065 * sc, tp.trunk);
-    const tiers = [[0.54, 0.24, 0.8], [0.46, 0.48, 1.04], [0.37, 0.72, 1.28], [0.25, 0.98, 1.6]];
-    tiers.forEach(([r, a, b], i) => {
-      const col = i === 3 ? tp.top : tp.c[i % 2], j = 1 + (hash(x, y, 10 + i) - 0.5) * 0.12;
-      cone(cx, cz, r * sc * j, a * sc, b * sc, col, 10, rot + i * 0.37);
-      if (snowy && i < 3) cone(cx, cz, r * sc * j * 0.52, (b - 0.16) * sc, (b + 0.02) * sc, '#eef4f8', 10, rot + i * 0.37);
-    });
-    shMul = 1; blobs.push([cx + 0.12, cz + 0.08, 0.62 * sc]);
-  };
-  // a cottage: walls, gable roof with eaves, door, windows and a chimney; the inn has a slate roof
-  const house = (x, y, inn) => {
-    const cx = x + 0.5, cz = y + 0.5, w = 0.42, d = 0.36, h = 0.58, ov = 0.08, ridge = h + 0.4, roof = inn ? '#4e5c7a' : '#a0402c', roofD = inn ? '#3c4862' : '#7c2e20';
-    box(cx - w, 0, cz - d, cx + w, h, cz + d, '#dccaa0');
-    box(cx - w - 0.02, 0, cz - d - 0.02, cx + w + 0.02, 0.08, cz + d + 0.02, '#8a7a62');
-    const L = cx - w - ov, R = cx + w + ov, F = cz + d + ov, B = cz - d - ov, c = [cx, h + 0.2, cz];
-    tri([L, h, F], [R, h, F], [R, ridge, cz], roof, c); tri([L, h, F], [R, ridge, cz], [L, ridge, cz], roof, c);
-    tri([L, h, B], [R, h, B], [R, ridge, cz], roofD, c); tri([L, h, B], [R, ridge, cz], [L, ridge, cz], roofD, c);
-    tri([cx - w, h, cz + d], [cx - w, h, cz - d], [cx - w, ridge - 0.02, cz], '#cdb88c', c); tri([cx + w, h, cz + d], [cx + w, h, cz - d], [cx + w, ridge - 0.02, cz], '#cdb88c', c);
-    box(cx - 0.08, 0, cz + d, cx + 0.08, 0.32, cz + d + 0.015, '#5a3a22');
-    for (const wx of [-0.26, 0.26]) box(cx + wx - 0.07, 0.3, cz + d, cx + wx + 0.07, 0.44, cz + d + 0.014, '#9ec8e8');
-    box(cx + 0.18, h + 0.12, cz - 0.12, cx + 0.3, ridge + 0.12, cz - 0.02, '#7a6a5a');
-    box(cx + 0.165, ridge + 0.12, cz - 0.135, cx + 0.315, ridge + 0.16, cz - 0.005, '#4a4038');            // chimney cap
-    const tb = '#5a3e26', e = 0.012;
-    for (const [px, pz] of [[cx - w, cz - d], [cx + w, cz - d], [cx - w, cz + d], [cx + w, cz + d]]) box(px - 0.03, 0.06, pz - 0.03, px + 0.03, h, pz + 0.03, tb);   // corner posts
-    box(cx - w - e, h * 0.55, cz + d, cx + w + e, h * 0.55 + 0.035, cz + d + e, tb); box(cx - w - e, h * 0.55, cz - d - e, cx + w + e, h * 0.55 + 0.035, cz - d, tb);   // beam band
-    box(cx - w - e, h - 0.035, cz + d, cx + w + e, h, cz + d + e, tb);
-    box(L, ridge - 0.01, cz - 0.035, R, ridge + 0.035, cz + 0.035, inn ? '#2e3850' : '#5e2418');                 // ridge cap
-    box(cx - 0.11, 0, cz + d, cx + 0.11, 0.36, cz + d + 0.01, '#f0e4c8');                                     // door frame
-    box(cx - 0.12, 0, cz + d, cx + 0.12, 0.05, cz + d + 0.09, '#7a7a72');                                       // step
-    for (const wx of [-0.26, 0.26]) {
-      box(cx + wx - 0.09, 0.28, cz + d, cx + wx + 0.09, 0.46, cz + d + 0.008, '#f0e4c8');                     // window frame
-      box(cx + wx - 0.13, 0.28, cz + d, cx + wx - 0.09, 0.46, cz + d + 0.016, '#3e6a4a'); box(cx + wx + 0.09, 0.28, cz + d, cx + wx + 0.13, 0.46, cz + d + 0.016, '#3e6a4a');   // shutters
-    }
-    blobs.push([cx + 0.1, cz + 0.08, 0.78]);
-  };
-  const grave = (x, y) => { const cx = x + 0.5 + (hash(x, y, 5) - 0.5) * 0.2, cz = y + 0.5; box(cx - 0.2, 0, cz - 0.1, cx + 0.2, 0.06, cz + 0.12, '#6a6a70'); box(cx - 0.12, 0.06, cz - 0.04, cx + 0.12, 0.42, cz + 0.04, '#9a9aa2'); box(cx - 0.04, 0.42, cz - 0.04, cx + 0.04, 0.5, cz + 0.04, '#9a9aa2'); blobs.push([cx + 0.05, cz + 0.04, 0.32]); };
-  const v = []; const quad = (a, b, c, d, n, s, flipV) => { const [u0, u1] = uv(n), t0 = flipV ? 1 : 0.004, t1 = flipV ? 0.004 : 1;
-    v.push(...a, u0, t0, s, ...b, u1, t0, s, ...c, u1, t1, s, ...a, u0, t0, s, ...c, u1, t1, s, ...d, u0, t1, s); };
-  const flat = (x, z, n, y = 0) => quad([x, y, z], [x + 1, y, z], [x + 1, y, z + 1], [x, y, z + 1], n, 1);
-  const ups = []; const up = (cx, z, w, hgt, n) => { const [u0, u1] = uv(n); ups.push({ x: cx, z, w, h: hgt, u0, u1 }); };
-  const isMt = (x, y) => !inb(x, y) || MAP[y][x] === MT;
-  const H = 0.95, mtH = (x, y) => H + (((x * 7 + y * 13) & 3) * 0.08) + (inb(x, y) ? 0 : 0.35);
-  for (let y = -6; y < N + 6; y++) for (let x = -6; x < N + 6; x++) {
-    if (isMt(x, y)) {
-      const hh = mtH(x, y);
-      quad([x, hh, y], [x + 1, hh, y], [x + 1, hh, y + 1], [x, hh, y + 1], 'mountains', 1);
-      // side faces wherever the neighbour is lower (ground or a shorter block), from its height up to ours
-      const side = (nx, ny) => isMt(nx, ny) ? mtH(nx, ny) : 0;
-      const bs = side(x, y + 1), bw = side(x - 1, y), be = side(x + 1, y), bn = side(x, y - 1);
-      if (bn < hh) quad([x + 1, hh, y], [x, hh, y], [x, bn, y], [x + 1, bn, y], 'mountains', 0.5);
-      if (bs < hh) quad([x, hh, y + 1], [x + 1, hh, y + 1], [x + 1, bs, y + 1], [x, bs, y + 1], 'mountains', 0.72);
-      if (bw < hh) quad([x, hh, y], [x, hh, y + 1], [x, bw, y + 1], [x, bw, y], 'mountains', 0.58);
-      if (be < hh) quad([x + 1, hh, y + 1], [x + 1, hh, y], [x + 1, be, y], [x + 1, be, y + 1], 'mountains', 0.58);
-      continue;
-    }
-    const t = MAP[y][x]; flat(x, y, 'green');
-    if (t === RH || t === RV || t === RX || t === GT) flat(x, y, TILE_SPRITE[t === GT ? RH : t], 0.003);
-    else if (t === FO) tree(x, y);
-    else if (t === HS || t === INN) house(x, y, t === INN);
-    else if (t === GV) grave(x, y);
-  }
-  const gl = G3.gl; if (G3.map) gl.deleteBuffer(G3.map.buf);
-  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-  G3.map = { buf, n: v.length / 6, tex: g3Tex(atlas) }; G3.mapKey = key; G3.ups = ups;
-  const bv = []; for (const [bx, bz, r] of blobs) { const y = 0.006; bv.push(bx - r, y, bz - r, 0, 0, 1, bx + r, y, bz - r, 1, 0, 1, bx + r, y, bz + r, 1, 1, 1, bx - r, y, bz - r, 0, 0, 1, bx + r, y, bz + r, 1, 1, 1, bx - r, y, bz + r, 0, 1, 1); }
-  if (G3.blob) gl.deleteBuffer(G3.blob.buf);
-  const bb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(bv), gl.STATIC_DRAW);
-  G3.blob = { buf: bb, n: bv.length / 6, tex: g3Tex(cached('blob', 64, 64, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(32, 32, 2, 32, 32, 31); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(0.6, 'rgba(0,0,0,.2)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); })) };
-}
-function g3Attribs() { const gl = G3.gl, L = G3.loc; gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 24, 0); gl.enableVertexAttribArray(L.uv); gl.vertexAttribPointer(L.uv, 2, gl.FLOAT, false, 24, 12); gl.enableVertexAttribArray(L.sh); gl.vertexAttribPointer(L.sh, 1, gl.FLOAT, false, 24, 20); }
-// Billboard recorded by the scene: img standing at world (x, z), w x h tiles, lifted by `lift`.
-function g3Bill(img, x, z, w, h, lift, o = {}) { if (img) G3.bills.push({ img, x, z, w, h, lift: lift || 0, ox: o.ox || 0, vox: !!o.vox, turn: o.turn || 0, tilt: o.tilt || 0, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft }); }
-// Flat quad on the ground (shadows, rings, highlights): img or a colour.
-function g3Flat(x, z, w, d, o = {}) { G3.ground.push({ x, z, w, d, img: o.img || null, col: o.col || [1, 1, 1, 1] }); }
-function g3Render() {
-  const gl = G3.gl, L = G3.loc; g3BuildMap();
-  const fc = FOG[W.L.inst === 'dungeon' ? 'dungeon' : W.L.theme] || FOG.null; G3.fog = fc;
-  gl.viewport(0, 0, G3.W, G3.H); gl.clearColor(fc[0], fc[1], fc[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  gl.uniformMatrix4fv(L.vp, false, new Float32Array(G3.vp)); gl.uniformMatrix4fv(L.mdl, false, G3_I4); gl.uniform3fv(L.eye, G3.eye); gl.uniform3fv(L.fogC, fc);
-  gl.uniform2f(L.fogR, W.L.inst === 'dungeon' ? 6 : 9, W.L.inst === 'dungeon' ? 13 : 19); gl.uniform1i(L.t, 0); gl.activeTexture(gl.TEXTURE0);
-  // world
-  gl.depthMask(true); gl.uniform4f(L.tint, 1, 1, 1, 1); gl.uniform4f(L.flash, 1, 1, 1, 0); gl.uniform1f(L.cut, 0.5);
-  gl.bindTexture(gl.TEXTURE_2D, G3.map.tex); gl.bindBuffer(gl.ARRAY_BUFFER, G3.map.buf); g3Attribs(); gl.drawArrays(gl.TRIANGLES, 0, G3.map.n);
-  // trees, houses and graves: one batch of quads turned toward the camera, only near the view
-  { const r = G3.right, cx = G3.eye[0] + G3.fwd[0] * 6, cz = G3.eye[2] + G3.fwd[2] * 6, uv = [];
-    for (const u of G3.ups) {
-      if (Math.abs(u.x - cx) > 14 || Math.abs(u.z - cz) > 14) continue;
-      const ax = u.x - r[0] * u.w / 2, az = u.z - r[2] * u.w / 2, bx = u.x + r[0] * u.w / 2, bz = u.z + r[2] * u.w / 2;
-      uv.push(ax, u.h, az, u.u0, 0.004, 1, bx, u.h, bz, u.u1, 0.004, 1, bx, 0, bz, u.u1, 1, 1, ax, u.h, az, u.u0, 0.004, 1, bx, 0, bz, u.u1, 1, 1, ax, 0, az, u.u0, 1, 1);
-    }
-    if (uv.length) { gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs(); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uv), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, uv.length / 6); } }
-  // dynamic quads share one small buffer
-  gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs();
-  const draw = (verts) => { gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, 6); };
-  const q = (a, b, c, d, s = 1) => [...a, 0, 0, s, ...b, 1, 0, s, ...c, 1, 1, s, ...a, 0, 0, s, ...c, 1, 1, s, ...d, 0, 1, s];
-  // ground decals: no depth writes, drawn just above the ground
-  gl.depthMask(false); gl.uniform1f(L.cut, 0.01);
-  if (G3.blob && G3.blob.n) { gl.uniform4f(L.tint, 1, 1, 1, 1); gl.bindTexture(gl.TEXTURE_2D, G3.blob.tex); gl.bindBuffer(gl.ARRAY_BUFFER, G3.blob.buf); g3Attribs(); gl.drawArrays(gl.TRIANGLES, 0, G3.blob.n); gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs(); }
-  for (const g of G3.ground) { gl.bindTexture(gl.TEXTURE_2D, g.img ? g3Tex(g.img) : G3.white); gl.uniform4f(L.tint, ...g.col); const y = 0.012;
-    draw(q([g.x - g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z - g.d / 2], [g.x + g.w / 2, y, g.z + g.d / 2], [g.x - g.w / 2, y, g.z + g.d / 2])); }
-  // characters: opaque pixels write depth, soft ones (auras, ghosts, fading) blend after
-  const r = G3.right, f = G3.fwd, depth = (b) => (b.x - G3.eye[0]) * f[0] + (b.z - G3.eye[2]) * f[2];
-  const bills = G3.bills.slice().sort((a, b) => depth(b) - depth(a));
-  for (const pass of [0, 1]) {
-    gl.depthMask(pass === 0); gl.uniform1f(L.cut, pass === 0 ? 0.5 : 0.02);
-    for (const b of bills) {
-      const soft = b.soft || b.alpha < 0.99; if ((pass === 0) === soft) continue;
-      gl.bindTexture(gl.TEXTURE_2D, g3Tex(b.img)); gl.uniform4f(L.tint, 1, 1, 1, b.alpha); gl.uniform4f(L.flash, ...b.fcol, Math.min(1, b.flash));
-      const y0 = b.lift, y1 = b.lift + b.h, mx = b.x + r[0] * b.ox, mz = b.z + r[2] * b.ox, hx = r[0] * b.w / 2, hz = r[2] * b.w / 2;
-      if (b.vox && !soft && OPTS.voxels !== false) {
-        const m = g3Voxel(b.img); gl.bindBuffer(gl.ARRAY_BUFFER, m.buf); g3Attribs();
-        gl.uniformMatrix4fv(L.mdl, false, g3Model(mx, y0, mz, G3.yaw + b.turn, b.tilt, b.w / m.W0, b.h / m.H0));
-        gl.drawArrays(gl.TRIANGLES, 0, m.n); gl.uniformMatrix4fv(L.mdl, false, G3_I4); gl.bindBuffer(gl.ARRAY_BUFFER, G3.buf); g3Attribs();
-        continue;
-      }
-      draw(q([mx - hx, y1, mz - hz], [mx + hx, y1, mz + hz], [mx + hx, y0, mz + hz], [mx - hx, y0, mz - hz]));
-    }
-  }
-  gl.depthMask(true); gl.uniform4f(L.flash, 1, 1, 1, 0);
-  G3.bills.length = 0; G3.ground.length = 0;
-}
-// ---- voxel characters ----
-// Each opaque pixel of a sprite becomes a small block 4 px deep: the front and back are the sprite itself (alpha cut),
-// and every edge pixel gets side faces sampling its own colour. Built once per sprite image and cached.
-const G3_I4 = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-const voxCache = new Map();
-function g3Voxel(img) {
-  let m = voxCache.get(img); if (m) return m;
-  const W0 = img.width, H0 = img.height, c = document.createElement('canvas'); c.width = W0; c.height = H0;
-  const x = c.getContext('2d'); x.drawImage(img, 0, 0); const px = x.getImageData(0, 0, W0, H0).data;
-  const on = (i, j) => i >= 0 && j >= 0 && i < W0 && j < H0 && px[(j * W0 + i) * 4 + 3] >= 128;
-  // distance of each opaque pixel to the outline: the middle of the figure is thicker than its rim, so bodies look round
-  const dist = new Int16Array(W0 * H0); const q = [];
-  for (let j = 0; j < H0; j++) for (let i = 0; i < W0; i++) { if (!on(i, j)) continue; const edge = !on(i - 1, j) || !on(i + 1, j) || !on(i, j - 1) || !on(i, j + 1); if (edge) { dist[j * W0 + i] = 1; q.push(i, j); } }
-  for (let k = 0; k < q.length; k += 2) { const i = q[k], j = q[k + 1], d = dist[j * W0 + i];
-    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const ni = i + a, nj = j + b; if (on(ni, nj) && !dist[nj * W0 + ni]) { dist[nj * W0 + ni] = d + 1; q.push(ni, nj); } } }
-  const DEP = [0, 1.1, 1.9, 2.6, 3.1, 3.5, 3.8];
-  // Sprites larger than 40 px (detailed heroes, 80 px) keep the same body thickness in world units.
-  const ps = W0 / 40;
-  const T = (i, j) => on(i, j) ? DEP[Math.min(6, Math.ceil(dist[j * W0 + i] / ps))] * ps : 0;
-  const v = [], hw = W0 / 2, grad = (y) => 0.84 + 0.2 * (y / H0);
-  const quad = (a, b, cc, d, u0, v0, u1, v1, sh) => v.push(...a, u0, v0, sh * grad(a[1]), ...b, u1, v0, sh * grad(b[1]), ...cc, u1, v1, sh * grad(cc[1]), ...a, u0, v0, sh * grad(a[1]), ...cc, u1, v1, sh * grad(cc[1]), ...d, u0, v1, sh * grad(d[1]));
-  for (let j = 0; j < H0; j++) {
-    // front and back as runs of pixels with the same depth, textured with the sprite itself
-    let i = 0;
-    while (i < W0) {
-      if (!on(i, j)) { i++; continue; }
-      const t = T(i, j); let k = i + 1; while (k < W0 && on(k, j) && T(k, j) === t) k++;
-      const x0 = i - hw, x1 = k - hw, y1 = H0 - j, y0 = y1 - 1, u0 = i / W0, u1 = k / W0, v0 = j / H0, v1 = (j + 1) / H0;
-      quad([x0, y1, t], [x1, y1, t], [x1, y0, t], [x0, y0, t], u0, v0, u1, v1, 1);
-      quad([x1, y1, -t], [x0, y1, -t], [x0, y0, -t], [x1, y0, -t], u1, v0, u0, v1, 0.6);
-      i = k;
-    }
-    // side faces wherever a neighbour is thinner (or empty): steps on both front and back
-    for (let i2 = 0; i2 < W0; i2++) {
-      if (!on(i2, j)) continue;
-      const t = T(i2, j), x0 = i2 - hw, x1 = x0 + 1, y1 = H0 - j, y0 = y1 - 1, u = (i2 + 0.5) / W0, w = (j + 0.5) / H0;
-      const side = (nt, f) => { if (nt >= t) return; if (nt === 0) f(-t, t); else { f(nt, t); f(-t, -nt); } };
-      side(T(i2 - 1, j), (a, b) => quad([x0, y1, a], [x0, y1, b], [x0, y0, b], [x0, y0, a], u, w, u, w, 0.72));
-      side(T(i2 + 1, j), (a, b) => quad([x1, y1, b], [x1, y1, a], [x1, y0, a], [x1, y0, b], u, w, u, w, 0.72));
-      side(T(i2, j - 1), (a, b) => quad([x0, y1, a], [x1, y1, a], [x1, y1, b], [x0, y1, b], u, w, u, w, 1.1));
-      side(T(i2, j + 1), (a, b) => quad([x0, y0, b], [x1, y0, b], [x1, y0, a], [x0, y0, a], u, w, u, w, 0.5));
-    }
-  }
-  const gl = G3.gl, buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW);
-  m = { buf, n: v.length / 6, W0, H0 }; voxCache.set(img, m);
-  if (voxCache.size > 300) { const k = voxCache.keys().next().value; gl.deleteBuffer(voxCache.get(k).buf); voxCache.delete(k); }
-  return m;
-}
-// model matrix: translate, turn around Y (theta), sway around the view axis, scale per pixel
-function g3Model(x, y, z, th, tilt, kx, ky) {
-  const c = Math.cos(th), s = Math.sin(th), ct = Math.cos(tilt), st = Math.sin(tilt);
-  // R = Ry(th) * Rz(tilt), then scale columns
-  const r00 = c * ct, r10 = st, r20 = -s * ct, r01 = -c * st, r11 = ct, r21 = s * st, r02 = s, r12 = 0, r22 = c;
-  return new Float32Array([r00 * kx, r10 * kx, r20 * kx, 0, r01 * ky, r11 * ky, r21 * ky, 0, r02 * kx, r12 * kx, r22 * kx, 0, x, y, z, 1]);
-}
-// A sprite drawn relative to a 2D tile box becomes a billboard anchored at world (ax, az).
-let B3 = null;
-function spr(img, x, y, w, h) {
-  if (!B3) { ctx.drawImage(img, x, y, w, h); return; }
-  g3Bill(img, B3.x, B3.z, w / TILE * 1.15, h / TILE * 1.15, B3.lift + (TILE - (y + h)) / TILE * 1.15, { ox: (x + w / 2 - TILE / 2) / TILE, alpha: B3.alpha * ctx.globalAlpha, flash: B3.flash, fcol: B3.fcol, soft: B3.soft, vox: true, turn: B3.turn || 0, tilt: B3.tilt || 0 });
-}
-function g3Turn(dir) { G3.yawT = Math.round((G3.yawT + dir * Math.PI / 4) / (Math.PI / 4)) * (Math.PI / 4); }
-let g3Drag = null, g3Dragged = false;
-function g3Controls() {
-  const cvs = $('field');
-  const down = (x) => { if (G3.on && S && !panel) { g3Drag = { x, yaw: G3.yawT }; g3Dragged = false; } };
-  const move = (x) => { if (!g3Drag) return; const dx = x - g3Drag.x; if (Math.abs(dx) > 8) g3Dragged = true; if (g3Dragged) { G3.yawT = g3Drag.yaw - dx * 0.008; G3.yaw = G3.yawT; } };
-  const up = () => { g3Drag = null; setTimeout(() => { g3Dragged = false; }, 0); };
-  cvs.addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) down(e.clientX); });
-  addEventListener('mousemove', (e) => move(e.clientX)); addEventListener('mouseup', up);
-  cvs.addEventListener('touchstart', (e) => { if (e.touches.length === 1) down(e.touches[0].clientX); }, { passive: true });
-  cvs.addEventListener('touchmove', (e) => { if (e.touches.length === 1) move(e.touches[0].clientX); }, { passive: true });
-  cvs.addEventListener('touchend', up);
-  cvs.addEventListener('contextmenu', (e) => { if (G3.on) e.preventDefault(); });
-  cvs.addEventListener('wheel', (e) => { if (!G3.on || !S) return; e.preventDefault(); G3.zoom = clamp(G3.zoom * (e.deltaY > 0 ? 1.1 : 0.9), 0.65, 1.6); }, { passive: false });
-  // a click that ended a drag is not a move order
-  cvs.addEventListener('click', (e) => { if (g3Dragged) { e.stopImmediatePropagation(); g3Dragged = false; } }, true);
-  const bar = document.createElement('div'); bar.className = 'camctl'; bar.id = 'camctl';
-  bar.innerHTML = '<button type="button" data-t="-1" aria-label="Повернуть камеру влево">⟲</button><button type="button" data-t="0" aria-label="Камера по умолчанию">⌂</button><button type="button" data-t="1" aria-label="Повернуть камеру вправо">⟳</button>';
-  bar.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const t = Number(b.dataset.t); if (t) g3Turn(t); else { G3.yawT = 0; G3.zoom = 1; } });
-  cvs.parentNode.appendChild(bar);
-}
-function g3SetMode(on) {
-  if (on && !G3.ok) { let ok = false; try { ok = g3Init(); } catch (e) { ok = false; } if (!ok) { if (G3.cv) G3.cv.remove(); Object.assign(G3, { cv: null, gl: null, ok: false }); on = false; } }
-  G3.on = !!on; if (G3.cv) G3.cv.style.display = G3.on && S ? 'block' : 'none';
-  if (G3.on && !$('camctl')) g3Controls(); const cc = $('camctl'); if (cc) cc.hidden = !G3.on;
-  OPTS.view3d = G3.on; saveOpts(); const b = $('v3Btn'); if (b) b.setAttribute('aria-pressed', String(G3.on));
-}
+// Tall sprites (people with adult proportions, 80x120) stand on their tile and reach into the tile above.
+function sprFeet(img, x, y, w, h) { const hh = img.height > img.width ? Math.round(w * img.height / img.width) : h; spr(img, x, y + h - hh, w, hh); }
+function drawTile(img, sx, sy) { sprFeet(img, sx, sy, TILE, TILE); }
+function spr(img, x, y, w, h) { ctx.drawImage(img, x, y, w, h); }
 
 // Performance: shadows, CSS filters and stroked text are slow on phones (software canvas), so they are rendered once into
 // small offscreen canvases and reused. Keys are bounded (colours, levels, float texts), so the caches stay small.
@@ -5153,20 +4814,7 @@ const tileImg = (name) => (W.L.theme && sprites[`${name}~${W.L.theme}`]) || spri
 function enemyDir(b) {
   const dx = Math.sign(S.hero.x - b.x), dy = Math.sign(S.hero.y - b.y);
   const d = Math.abs(S.hero.x - b.x) > Math.abs(S.hero.y - b.y) ? (dx > 0 ? 'right' : 'left') : (dy < 0 ? 'forward' : 'back');
-  return B3 ? viewDir(d) : d;
-}
-// A world facing ('back' = north, 'forward' = south...) as the camera sees it, so a sprite turns its right side to the camera.
-function viewDir(d) {
-  if (!G3.on) return d;
-  const v = { back: [0, -1], forward: [0, 1], left: [-1, 0], right: [1, 0] }[d] || [0, 1], r = G3.right, f = G3.fwd;
-  const sr = v[0] * r[0] + v[1] * r[2], su = v[0] * f[0] + v[1] * f[2];
-  return Math.abs(sr) > Math.abs(su) ? (sr > 0 ? 'right' : 'left') : (su > 0 ? 'back' : 'forward');
-}
-// Movement keys follow the camera: "up" always walks away from it. Snaps to the nearest of 8 directions.
-function viewMove(kx, ky) {
-  if (!G3.on || !G3.yaw) return [kx, ky];
-  const c = Math.cos(G3.yawT), s = Math.sin(G3.yawT), x = kx * c + ky * s, z = -kx * s + ky * c, a = Math.atan2(z, x), k = Math.round(a / (Math.PI / 4));
-  return [Math.round(Math.cos(k * Math.PI / 4)), Math.round(Math.sin(k * Math.PI / 4))];
+  return d;
 }
 // Light animation. Positions glide toward their tile, attackers lunge, the hit target flashes,
 // the dead fade out and everyone breathes a little. All of it is off under prefers-reduced-motion.
@@ -5175,14 +4823,14 @@ function animLunge(key, dx, dy) { if (!reduced) anim.lunge.set(key, { dx: Math.s
 function animHit(key) { if (!reduced) anim.hit.set(key, performance.now()); }
 const shadowImg = () => cached('shadow', 64, 20, (x, c) => { c.__smooth = 1; const g = x.createRadialGradient(32, 10, 2, 32, 10, 30); g.addColorStop(0, 'rgba(0,0,0,.42)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.scale(1, 0.33); x.fillRect(0, 0, 64, 60); });
 function drawEnemySprite(b, sx, sy) {
-  if (B3) g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); else ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
+  ctx.drawImage(shadowImg(), sx + TILE / 2 - 30, sy + TILE - 16, 60, 18);
   const T = ETYPES[b.type], bimg = sprites[`en_${b.type}_${enemyDir(b)}`] || sprites['en_' + b.type];
   if (b.type === 'champion') { drawTile(sprites[`hero_${enemyDir(b)}_${b.cls}`], sx, sy); return; }
   if (b.type === 'ghost') { const a = ctx.globalAlpha; ctx.globalAlpha = a * 0.75; spr(bimg, sx + (TILE - (b.elite ? 84 : 72)) / 2, sy + 4, b.elite ? 84 : 72, b.elite ? 84 : 72); ctx.globalAlpha = a; return; }
   if (T.boss) {
     const img = bimg;
-    spr(img, sx - 10, sy - 16, TILE + 20, TILE + 20);
-  } else if (T.human) { if (b.elite) spr(sprites[`en_${b.type}_${enemyDir(b)}`], sx - 5, sy - 8, TILE + 10, TILE + 10); else drawTile(sprites[`en_${b.type}_${enemyDir(b)}`], sx, sy); }
+    sprFeet(img, sx - 10, sy - 16, TILE + 20, TILE + 20);
+  } else if (T.human) { if (b.elite) sprFeet(sprites[`en_${b.type}_${enemyDir(b)}`], sx - 5, sy - 8, TILE + 10, TILE + 10); else drawTile(sprites[`en_${b.type}_${enemyDir(b)}`], sx, sy); }
   else { const z = b.elite ? 84 : 72; spr(bimg, sx + (TILE - z) / 2, sy + 10 - (z - 72), z, z); }
 }
 function lvlColor(l) { const d = l - S.hero.lvl; return d <= -5 ? '#9a9677' : d >= 5 ? '#ff5a4a' : d >= 3 ? '#f0a040' : '#f0e68c'; }
@@ -5196,7 +4844,7 @@ function hpColor(f) {
 function draw(now) {
   const sp = (now - shake.t) / 260;
   const so = sp < 1 ? shake.mag * (1 - sp) : 0;
-  if (G3.on) ctx.clearRect(0, 0, cv.width, cv.height); else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.save();
   if (so) ctx.translate((Math.random() * 2 - 1) * so, (Math.random() * 2 - 1) * so);
   drawScene(now);
@@ -5268,15 +4916,10 @@ function drawScene(now) {
   const flashing = (key) => { const t = anim.hit.get(key); if (!t) return 0; const p = 1 - (now - t) / 170; if (p <= 0) { anim.hit.delete(key); return 0; } return p; };
   const ox = h.x - HALF, oy = h.y - HALF;
   const hp0 = dpos('hero', h.x, h.y), camX = hp0.x - HALF, camY = hp0.y - HALF;
-  const D3 = G3.on, VIS = D3 ? HALF + 4 : HALF + 1;
-  if (D3) { g3Camera(hp0.x + 0.5, hp0.y + 0.5); G3.pick.length = 0; }
-  const sxy = D3 ? g3sxy : (x, y) => [(x - camX) * TILE, (y - camY) * TILE];
-  // billboard at world tile (x, y) with 2D-style pixel offsets dx (right), dy (down) and lift (up)
-  const anchor = (x, y, o = {}) => { B3 = { x: x + 0.5 + (o.dx || 0) / TILE, z: y + 0.5 + (o.dz || 0) / TILE, lift: -(o.dy || 0) / TILE, alpha: o.alpha == null ? 1 : o.alpha, flash: o.flash || 0, fcol: o.fcol || [1, 1, 1], soft: !!o.soft, turn: o.turn || 0, tilt: o.tilt || 0 }; };
-  // voxel models turn a little toward the side they face and sway while walking
-  const turnOf = (d) => d === 'left' ? 0.5 : d === 'right' ? -0.5 : 0, sway = (moving) => moving && !reduced ? Math.sin(now / 70) * 0.09 : 0;
+  const VIS = HALF + 1;
+  const sxy = (x, y) => [(x - camX) * TILE, (y - camY) * TILE];
   const tx0 = Math.floor(camX), ty0 = Math.floor(camY);
-  if (!D3) for (let vy = 0; vy <= VIEW; vy++) for (let vx = 0; vx <= VIEW; vx++) {
+  for (let vy = 0; vy <= VIEW; vy++) for (let vx = 0; vx <= VIEW; vx++) {
     const wx = tx0 + vx, wy = ty0 + vy, [sx, sy] = sxy(wx, wy);
     if (!inb(wx, wy)) { drawTile(tileImg('mountains'), sx, sy); continue; }
     const t = MAP[wy][wx];
@@ -5286,7 +4929,7 @@ function drawScene(now) {
   for (const g of [W.entry, W.exit]) {
     if (!g || cheb(g, h) > HALF) continue;
     const [sx, sy] = sxy(g.x, g.y), to = gateAt(g.x, g.y), locked = to.i > W.L.i && h.lvl < to.min;
-    if (D3) g3Flat(g.x + 0.5, g.y + 0.5, 1, 1, { col: locked ? [0.83, 0.28, 0.23, 0.45] : [0.94, 0.9, 0.55, 0.35] }); else { ctx.fillStyle = locked ? 'rgba(212,71,58,.42)' : 'rgba(240,230,140,.3)'; ctx.fillRect(sx, sy, TILE, TILE); }
+    ctx.fillStyle = locked ? 'rgba(212,71,58,.42)' : 'rgba(240,230,140,.3)'; ctx.fillRect(sx, sy, TILE, TILE);
     const arrow = g === W.exit ? '→' : '←', col = locked ? '#ffb0a0' : '#f0e68c';
     const a1 = textSprite(arrow, 26, col, 4), a2 = textSprite(`${to.min}–${to.max}`, 14, col, 4);
     ctx.drawImage(a1, sx + TILE / 2 - a1.width / 2, sy + 26 - a1.height / 2); ctx.drawImage(a2, sx + TILE / 2 - a2.width / 2, sy + 56 - a2.height / 2);
@@ -5297,7 +4940,7 @@ function drawScene(now) {
     for (let wy = W.home.y - 4; wy <= W.home.y + 4; wy++) for (let wx = W.home.x - 4; wx <= W.home.x + 4; wx++) {
       if (Math.abs(wx - h.x) > HALF || Math.abs(wy - h.y) > HALF) continue;
       const ring = cheb({ x: wx, y: wy }, W.home) === 4, al = (ring ? 0.5 : 0.18) * a;
-      if (D3) g3Flat(wx + 0.5, wy + 0.5, 1, 1, { col: [0.86, 0.2, 0.16, al] }); else { const [rx, ry] = sxy(wx, wy); ctx.fillStyle = `rgba(220,50,40,${al})`; ctx.fillRect(rx, ry, TILE, TILE); }
+      const [rx, ry] = sxy(wx, wy); ctx.fillStyle = `rgba(220,50,40,${al})`; ctx.fillRect(rx, ry, TILE, TILE);
     }
   }
   const tsk = targeting != null ? skills()[targeting] : null;
@@ -5306,44 +4949,41 @@ function drawScene(now) {
     ctx.fillStyle = 'rgba(240,230,140,0.13)';
     for (let vy = 0; vy < VIEW; vy++) for (let vx = 0; vx < VIEW; vx++) {
       const wx = ox + vx, wy = oy + vy;
-      if (cheb({ x: wx, y: wy }, h) <= r && (wx !== h.x || wy !== h.y)) { if (D3) g3Flat(wx + 0.5, wy + 0.5, 1, 1, { col: [0.94, 0.9, 0.55, 0.16] }); else { const [rx, ry] = sxy(wx, wy); ctx.fillRect(rx, ry, TILE, TILE); } }
+      if (cheb({ x: wx, y: wy }, h) <= r && (wx !== h.x || wy !== h.y)) { const [rx, ry] = sxy(wx, wy); ctx.fillRect(rx, ry, TILE, TILE); }
     }
   }
   for (const b of S.boars) if (b.alive && b.windup) for (const c of b.windup.cells) {
     if (cheb(c, h) > HALF + 1) continue;
     const [wx, wy] = sxy(c.x, c.y), a = reduced ? 0.32 : 0.24 + 0.14 * Math.sin(now / 110);
-    if (D3) { g3Flat(c.x + 0.5, c.y + 0.5, 0.96, 0.96, { col: [0.86, 0.16, 0.12, a + 0.15] }); continue; }
     ctx.fillStyle = `rgba(220,40,30,${a.toFixed(3)})`; ctx.fillRect(wx, wy, TILE, TILE);
     ctx.strokeStyle = 'rgba(255,90,70,.9)'; ctx.lineWidth = 2; ctx.strokeRect(wx + 3, wy + 3, TILE - 6, TILE - 6);
   }
-  for (const b of S.boars) if (!b.alive && S.turn - b.diedAt < 20 && cheb(b, h) <= VIS) { if (D3) { anchor(b.x, b.y); spr(sprites.grave, 16, 30, 48, 48); B3 = null; continue; } const [sx, sy] = sxy(b.x, b.y); drawTile(sprites.grave, sx, sy); }
+  for (const b of S.boars) if (!b.alive && S.turn - b.diedAt < 20 && cheb(b, h) <= VIS) { const [sx, sy] = sxy(b.x, b.y); drawTile(sprites.prop3d_grave_back, sx, sy); }
   if (W.merchant && cheb(W.merchant, h) <= VIS) {
     const [sx, sy] = sxy(W.merchant.x, W.merchant.y);
-    if (D3) { anchor(W.merchant.x, W.merchant.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.merchant, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.merchant, sx, sy);
+    drawTile(sprites.merchant, sx, sy);
     ctx.fillStyle = '#f0c040'; ctx.strokeStyle = '#5a4210'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(sx + TILE - 14, sy + 14, 9, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   for (const n of W.nodes || []) {
     if (!nodeReady(n) || cheb(n, h) > VIS) continue;
-    if (D3) { anchor(n.x, n.y); spr(sprites['node_' + n.kind], 8, 10, 64, 64); B3 = null; continue; }
     const [sx, sy] = sxy(n.x, n.y); ctx.drawImage(sprites['node_' + n.kind], sx + 8, sy + 10, 64, 64);
   }
   for (const [pt, color] of [[W.portal, '#b98af0'], [W.leave, '#62a1f2']]) {
     if (!pt || cheb(pt, h) > VIS) continue;
     const [sx, sy] = sxy(pt.x, pt.y), cx = sx + TILE / 2, cy = sy + TILE / 2;
-    if (D3) g3Flat(pt.x + 0.5, pt.y + 0.5, 1.1, 1.1, { img: glowDot(color) });
     ctx.fillStyle = color; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(reduced ? 0 : now / 600); ctx.strokeStyle = color; ctx.lineWidth = 4;
     for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(0, 0, 12 + i * 9, i * 2.1, i * 2.1 + 3.6); ctx.stroke(); }
     ctx.restore();
   }
   if (W.arena && cheb(W.arena, h) <= VIS) {
-    const [sx, sy] = sxy(W.arena.x, W.arena.y); if (D3) { anchor(W.arena.x, W.arena.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.hero_back_warrior, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.hero_back_warrior, sx, sy);
+    const [sx, sy] = sxy(W.arena.x, W.arena.y); drawTile(sprites.hero_back_warrior, sx, sy);
     ctx.fillStyle = '#d4473a'; ctx.beginPath(); ctx.arc(sx + TILE - 14, sy + 14, 8, 0, Math.PI * 2); ctx.fill();
   }
   if (npcHere() && cheb(NPC, h) <= VIS) {
     const [sx, sy] = sxy(NPC.x, NPC.y);
-    if (D3) { anchor(NPC.x, NPC.y); g3Flat(B3.x, B3.z + 0.1, 0.85, 0.32, { img: shadowImg() }); spr(sprites.img_1, 0, 0, TILE, TILE); B3 = null; } else drawTile(sprites.img_1, sx, sy);
+    drawTile(sprites.npc_inn, sx, sy);
     const mark = questMark();
     if (mark) ctx.drawImage(sprites[mark], sx + TILE - 30, sy + 2, 26, 26);
   }
@@ -5352,71 +4992,64 @@ function drawScene(now) {
     const t = anim.death.get(b.id); if (!t) continue;
     const pr = (now - t) / 450; if (pr >= 1) { anim.death.delete(b.id); continue; }
     const p = dpos(b.id, b.x, b.y), [sx, sy] = sxy(p.x, p.y);
-    if (D3) { anchor(p.x, p.y, { alpha: 1 - pr, soft: true, dy: pr * 10 }); drawEnemySprite(b, 0, 0); B3 = null; continue; }
     ctx.globalAlpha = 1 - pr; drawEnemySprite(b, sx, sy + pr * 10); ctx.globalAlpha = 1;
   }
   const tgt = targetBoar();
   if (tgt && cheb(tgt, h) <= VIS) {
     const p = dpos(tgt.id, tgt.x, tgt.y), [tx, ty] = sxy(p.x, p.y), pulse = reduced ? 1 : 1 + Math.sin(now / 160) * 0.08;
-    if (D3) g3Flat(p.x + 0.5, p.y + 0.6, 1.1 * pulse, 0.55 * pulse, { img: cached('ring', 64, 32, (x, c) => { c.__smooth = 1; x.strokeStyle = 'rgba(255,80,60,.95)'; x.lineWidth = 4; x.beginPath(); x.ellipse(32, 16, 28, 13, 0, 0, Math.PI * 2); x.stroke(); x.fillStyle = 'rgba(255,80,60,.2)'; x.fill(); }) });
-    else { ctx.save(); ctx.strokeStyle = 'rgba(255,80,60,.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(tx + TILE / 2, ty + TILE - 12, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
+    { ctx.save(); ctx.strokeStyle = 'rgba(255,80,60,.95)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(tx + TILE / 2, ty + TILE - 12, 30 * pulse, 10 * pulse, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = 'rgba(255,80,60,.18)'; ctx.fill(); ctx.restore(); }
   }
   let hovered = null;
-  for (const b of S.boars) {
-    if (!b.alive || cheb(b, h) > VIS) continue;
+  // Depth order: whoever stands lower on the screen is drawn later, so tall figures overlap correctly.
+  const [hlx, hly] = lungeOff('hero');
+  const hlift = bob(0) + stepBob('hero', h.x, h.y);
+  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + hlift;
+  const hflash = flashing('hero'), heroImg = heroSprite(h.dir);
+  let heroDrawn = false;
+  const drawHero = () => {
+    if (heroDrawn) return; heroDrawn = true;
+    ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + hlift) + TILE - 16, 60, 18);
+    drawTile(heroImg, hx, hy);
+    if (hflash) { ctx.save(); ctx.globalAlpha = Math.min(1, hflash * 0.75); drawTile(silhouette(heroImg, '#ff3a20'), hx, hy); ctx.restore(); }
+  };
+  for (const b of S.boars.filter((e) => e.alive && cheb(e, h) <= VIS).sort((a, c) => a.y - c.y)) {
     const T = ETYPES[b.type], p = dpos(b.id, b.x, b.y), [lx, ly] = lungeOff(b.id);
+    if (b.y > h.y) drawHero();
     let [sx, sy] = sxy(p.x, p.y); const lift = bob(b.id % 97) + stepBob(b.id, b.x, b.y); sx += lx; sy += ly + lift;
-    if (D3) {
-      if ((b.elite || T.boss) && !reduced) { g3Bill(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), p.x + 0.5, p.y + 0.48, T.boss ? 1.9 : 1.6, T.boss ? 1.9 : 1.6, -0.2, { soft: true, alpha: 0.85 }); }
-      { const rx = S.hero.x - b.x, ry = S.hero.y - b.y, ed = viewDir(Math.abs(rx) > Math.abs(ry) ? (rx > 0 ? 'right' : 'left') : (ry < 0 ? 'forward' : 'back'));
-        anchor(p.x, p.y, { dx: lx, dz: ly, dy: lift, flash: flashing(b.id) * 0.8, turn: turnOf(ed), tilt: sway(stepBob(b.id, b.x, b.y) !== 0) }); } drawEnemySprite(b, 0, 0); B3 = null;
-      const [bx, by] = g3Project(p.x + 0.5, 0, p.y + 0.5); G3.pick.push({ b, x0: sx, x1: sx + TILE, y0: sy, y1: by, base: by });
-    } else {
+    {
     if ((b.elite || T.boss) && !reduced) { const a = T.boss ? 120 : 104; ctx.drawImage(aura(T.boss ? (T.color || '#b98af0') : '#f0c040'), sx + TILE / 2 - a / 2, sy + TILE / 2 - a / 2, a, a); }
     drawEnemySprite(b, sx, sy);
     const eflash = flashing(b.id);
     if (eflash) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, eflash * 0.9); drawEnemySprite(b, sx, sy); ctx.restore(); }
     }
     if (b.elite) { ctx.fillStyle = '#f0c040'; ctx.beginPath(); ctx.moveTo(sx + TILE - 22, sy + 16); ctx.lineTo(sx + TILE - 16, sy + 26); ctx.lineTo(sx + TILE - 10, sy + 16); ctx.lineTo(sx + TILE - 13, sy + 22); ctx.lineTo(sx + TILE - 16, sy + 14); ctx.lineTo(sx + TILE - 19, sy + 22); ctx.closePath(); ctx.fill(); }
-    if (b.frozen > 0 && !D3) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
-    if (b.frozen > 0 && D3) { const fz = textSprite(b.frost ? '❄' : '✦', 20, b.frost ? '#8fd3ff' : '#f0e68c', 3); ctx.drawImage(fz, sx + TILE / 2 - fz.width / 2, sy + 22); }
+    if (b.frozen > 0) { ctx.fillStyle = b.frost ? 'rgba(143,211,255,0.28)' : 'rgba(240,230,140,0.22)'; ctx.fillRect(sx, sy, TILE, TILE); }
     if (b.dot) { ctx.fillStyle = b.dot.color; ctx.fillRect(sx + TILE - 14, sy + 16, 8, 8); }
     if (b.burning > 0) { ctx.fillStyle = '#ff7a1a'; ctx.beginPath(); ctx.moveTo(sx + TILE - 24, sy + 24); ctx.lineTo(sx + TILE - 20, sy + 14); ctx.lineTo(sx + TILE - 16, sy + 24); ctx.fill(); }
-    if (b.blind > 0 && !D3) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
+    if (b.blind > 0) { ctx.fillStyle = 'rgba(230,236,244,.35)'; ctx.fillRect(sx + 4, sy + 30, TILE - 8, 14); }
     if (b.windup) { ctx.font = '600 28px "Pixelify Sans", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText('!', sx + TILE / 2, sy + 12); ctx.fillStyle = '#ff4a3a'; ctx.fillText('!', sx + TILE / 2, sy + 12); }
-    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, sy + 4, TILE - 16, 8);
-    ctx.fillStyle = hpColor(b.hp / Math.max(1, b.max)); ctx.fillRect(sx + 9, sy + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
+    // Tall people reach into the tile above: their bar and level sit above the head.
+    const ty = sy - (T.human || b.type === 'champion' ? (T.boss ? 58 : b.elite ? 48 : 40) : 0);
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(sx + 8, ty + 4, TILE - 16, 8);
+    ctx.fillStyle = hpColor(b.hp / Math.max(1, b.max)); ctx.fillRect(sx + 9, ty + 5, Math.max(0, (TILE - 18) * b.hp / b.max), 6);
     // Aggro marker: hostile enemies (attack on sight / already angry) show a red dot, passive ones a dim dot.
     ctx.fillStyle = hostile(b) ? '#ff5a4a' : 'rgba(180,176,150,.55)';
-    ctx.beginPath(); ctx.arc(sx + TILE - 8, sy + 2, hostile(b) ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
-    const lv = textSprite(String(b.lvl), 15, lvlColor(b.lvl), 3); ctx.drawImage(lv, sx + 2, sy + 10);
-    if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { if (D3) g3Flat(p.x + 0.5, p.y + 0.6, 1, 0.5, { col: [0.94, 0.9, 0.55, 0.45] }); else { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); } }
+    ctx.beginPath(); ctx.arc(sx + TILE - 8, ty + 2, hostile(b) ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
+    const lv = textSprite(String(b.lvl), 15, lvlColor(b.lvl), 3); ctx.drawImage(lv, sx + 2, ty + 10);
+    if (tsk && tsk.target === 'enemy' && cheb(b, h) <= skillRange(tsk)) { { ctx.strokeStyle = '#f0e68c'; ctx.lineWidth = 3; ctx.strokeRect(sx + 2, sy + 2, TILE - 4, TILE - 4); } }
     if (hoverCell && hoverCell[0] === b.x - ox && hoverCell[1] === b.y - oy) hovered = b;
   }
-  if (D3) G3.pick.sort((a, b) => b.base - a.base);
-  const [hlx, hly] = lungeOff('hero');
-  const hlift = bob(0) + stepBob('hero', h.x, h.y);
-  let [hx, hy] = sxy(hp0.x, hp0.y); hx += hlx; hy += hly + hlift;
-  const hflash = flashing('hero'), heroImg = heroSprite(D3 ? viewDir(h.dir) : h.dir);
-  if (D3) {
-    g3Flat(hp0.x + 0.5 + hlx / TILE, hp0.y + 0.6 + hly / TILE, 0.85, 0.32, { img: shadowImg() });
-    anchor(hp0.x, hp0.y, { dx: hlx, dz: hly, dy: hlift, flash: hflash * 0.7, fcol: [1, 0.23, 0.13], turn: turnOf(viewDir(h.dir)), tilt: sway(stepBob('hero', h.x, h.y) !== 0) }); spr(heroImg, 0, 0, TILE, TILE); B3 = null;
-  } else {
-    ctx.drawImage(shadowImg(), hx + TILE / 2 - 30, hy - (hly + hlift) + TILE - 16, 60, 18);
-    drawTile(heroImg, hx, hy);
-    if (hflash) { ctx.save(); ctx.globalAlpha = Math.min(1, hflash * 0.75); drawTile(silhouette(heroImg, '#ff3a20'), hx, hy); ctx.restore(); }
-  }
+  drawHero();
   if (h.shield > 0) { ctx.strokeStyle = 'rgba(143,211,255,.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, TILE / 2 - 4, 0, Math.PI * 2); ctx.stroke(); }
-  if (h.buffs.length && !D3) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
-  if (h.dot && !D3) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
+  if (h.buffs.length) { ctx.strokeStyle = 'rgba(240,230,140,.6)'; ctx.lineWidth = 2; ctx.strokeRect(hx + 3, hy + 3, TILE - 6, TILE - 6); }
+  if (h.dot) { ctx.fillStyle = 'rgba(120,220,90,.18)'; ctx.fillRect(hx, hy, TILE, TILE); }
   if (h.rooted > 0) { ctx.strokeStyle = 'rgba(235,235,235,.75)'; ctx.lineWidth = 1.5; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(hx + TILE / 2 - Math.cos(a) * 34, hy + TILE / 2 - Math.sin(a) * 34); ctx.lineTo(hx + TILE / 2 + Math.cos(a) * 34, hy + TILE / 2 + Math.sin(a) * 34); ctx.stroke(); } ctx.beginPath(); ctx.arc(hx + TILE / 2, hy + TILE / 2, 18, 0, Math.PI * 2); ctx.stroke(); }
   // pet
   if (S.pet && S.pet.alive) {
     const pp = dpos('pet', S.pet.x, S.pet.y);
     const [px, py] = sxy(pp.x, pp.y);
-    if (D3) { g3Flat(pp.x + 0.5, pp.y + 0.6, 0.75, 0.28, { img: shadowImg() }); anchor(pp.x, pp.y, { alpha: 0.95 }); spr(sprites[PETS[S.pet.type].sprite], (TILE - 72) / 2, 10, 72, 72); B3 = null; }
-    else {
+    {
     ctx.save();
     ctx.globalAlpha = 0.92;
     ctx.drawImage(sprites[PETS[S.pet.type].sprite], px + (TILE - 72) / 2, py + 10 - (72 - 72), 72, 72);
@@ -5428,16 +5061,13 @@ function drawScene(now) {
   // meta pet: small companion next to the hero
   if (S.metaPet && META_PETS[S.metaPet]) {
     const mp = META_PETS[S.metaPet];
-    if (D3) { anchor(hp0.x, hp0.y, { dx: -20, dy: -14, lift: 0.2 }); spr(sprites[mp.sprite], (TILE - 40) / 2, 26, 40, 40); B3 = null; }
-    else { ctx.save(); ctx.globalAlpha = 0.9; ctx.drawImage(sprites[mp.sprite], hx + 4, hy + TILE - 46, 40, 40); ctx.globalAlpha = 1; ctx.restore(); }
+    { ctx.save(); ctx.globalAlpha = 0.9; ctx.drawImage(sprites[mp.sprite], hx + 4, hy + TILE - 46, 40, 40); ctx.globalAlpha = 1; ctx.restore(); }
   }
   if (hoverCell) {
     const [vx, vy] = hoverCell, wx = ox + vx, wy = oy + vy;
     let col = 'rgba(240,230,140,.55)';
     if (tsk) col = cheb({ x: wx, y: wy }, h) <= skillRange(tsk) ? 'rgba(240,230,140,.95)' : 'rgba(212,71,58,.8)';
-    if (D3) { g3Flat(wx + 0.5, wy + 0.5, 0.96, 0.96, { col: tsk && cheb({ x: wx, y: wy }, h) > skillRange(tsk) ? [0.83, 0.28, 0.23, 0.4] : [0.94, 0.9, 0.55, 0.3] });
-      if (tsk && tsk.target === 'cell') g3Flat(wx + 0.5, wy + 0.5, 2 * tsk.aoe + 1, 2 * tsk.aoe + 1, { col: [1, 0.47, 0.16, 0.18] }); }
-    else {
+    {
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.strokeRect(vx * TILE + 1, vy * TILE + 1, TILE - 2, TILE - 2);
     if (tsk && tsk.target === 'cell') {
       const a = tsk.aoe; ctx.fillStyle = 'rgba(255,120,40,.18)';
@@ -5449,7 +5079,7 @@ function drawScene(now) {
     const wx = ox + hoverCell[0], wy = oy + hoverCell[1], to = inb(wx, wy) ? gateAt(wx, wy) : null, who = inb(wx, wy) ? npcAt(wx, wy) : null;
     const label = to ? `${to.name} · ${to.min}–${to.max} ур.${to.i > W.L.i && h.lvl < to.min ? ` · с ${to.min} ур.` : ''}` : who ? npcLabel(who, wx, wy) : null;
     if (label) {
-      const [sx, sy] = D3 ? sxy(wx, wy) : [hoverCell[0] * TILE, hoverCell[1] * TILE];
+      const [sx, sy] = [hoverCell[0] * TILE, hoverCell[1] * TILE];
       ctx.font = '600 16px "PT Sans", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       const w = ctx.measureText(label).width + 12, cx = clamp(sx + TILE / 2, w / 2, cv.width - w / 2), ty = sy > 24 ? sy - 2 : sy + TILE + 22;
       ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22); ctx.fillStyle = '#f0e68c'; ctx.fillText(label, cx, ty);
@@ -5463,7 +5093,6 @@ function drawScene(now) {
     ctx.fillStyle = 'rgba(20,19,15,.88)'; ctx.fillRect(cx - w / 2, ty - 20, w, 22);
     ctx.fillStyle = lvlColor(hovered.lvl); ctx.fillText(label, cx, ty);
   }
-  if (D3) { try { g3Render(); } catch (e) { console.error('3D off:', e); g3SetMode(false); } }
   const bigBoss = S.boars.find((b) => b.alive && (ETYPES[b.type].boss || b.guardian || b.type === 'champion') && cheb(b, h) <= VIS);
   if (bigBoss) {
     const T = { ...ETYPES[bigBoss.type], name: ename(bigBoss), color: ETYPES[bigBoss.type].color || (bigBoss.type === 'champion' ? '#62a1f2' : '#f0c040') }, w = cv.width - 40;
@@ -5524,7 +5153,6 @@ function loop(now) {
   const skip = drawCost > 26 ? 3 : drawCost > 13 ? 2 : 1;
   if (frameNo % skip === 0) {
     const t0 = performance.now();
-    if (G3.cv) G3.cv.style.display = G3.on && S ? 'block' : 'none';
     if (S) draw(now); else if (sprites.green) drawIdle();
     drawCost = drawCost * 0.9 + (performance.now() - t0) * 0.1;
   }
@@ -6741,7 +6369,6 @@ $('panel').addEventListener('change', (e) => { if (e.target.id === 'heroHardcore
 function syncAudioBtns() { $('sfxBtn').setAttribute('aria-pressed', String(OPTS.sfx)); $('musBtn').setAttribute('aria-pressed', String(OPTS.music)); }
 $('sfxBtn').addEventListener('click', () => { SFX.setSfx(!OPTS.sfx); syncAudioBtns(); });
 $('musBtn').addEventListener('click', () => { SFX.setMusic(!OPTS.music); syncAudioBtns(); });
-$('v3Btn').addEventListener('click', () => { g3SetMode(!G3.on); if (G3.on === false && OPTS.view3d === false && !G3.ok) log('3D недоступно на этом устройстве: оставлен 2D-вид.'); });
 $('potBtn').addEventListener('click', () => { if (S) quickPotion(); });
 $('orderBtn').addEventListener('click', () => { editSlots = !editSlots; editFrom = null; $('orderBtn').setAttribute('aria-pressed', String(editSlots)); if (editSlots) log('Режим порядка навыков: нажмите два слота, чтобы поменять их местами.'); });
 syncAudioBtns();
@@ -6759,12 +6386,6 @@ document.querySelectorAll('nav.menu button').forEach((b) => b.addEventListener('
 // ---------- input ----------
 function cellFromEvent(e) {
   const r = cv.getBoundingClientRect();
-  if (G3.on && S && G3.inv) {
-    const px = (e.clientX - r.left) / r.width * G3.W, py = (e.clientY - r.top) / r.height * G3.H;
-    const hit = G3.pick.find((k) => px >= k.x0 && px <= k.x1 && py >= k.y0 && py <= k.y1);
-    const [gx, gz] = hit ? [hit.b.x + 0.5, hit.b.y + 0.5] : g3Ground(px, py);
-    return [Math.floor(gx) - S.hero.x + HALF, Math.floor(gz) - S.hero.y + HALF];
-  }
   const vx = Math.floor((e.clientX - r.left) / r.width * VIEW), vy = Math.floor((e.clientY - r.top) / r.height * VIEW);
   if (vx < 0 || vy < 0 || vx >= VIEW || vy >= VIEW) return null;
   return [vx, vy];
@@ -6791,8 +6412,7 @@ document.addEventListener('keydown', (e) => {
   if (panel) return;
   if (POTION_KEYS.has(k)) { e.preventDefault(); quickPotion(); return; }
   if (/^[0-9]$/.test(k)) { e.preventDefault(); const slot = k === '0' ? 9 : Number(k) - 1; if (slot < skillOrder().length) selectSkill(slotSkill(slot)); return; }
-  if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...viewMove(...KEYS[k])); else if (!walk) { const mv = viewMove(...KEYS[k]); pendingAct = () => tryStep(...mv); } } return; }
-  if (G3.on && (k === '[' || k === 'х' || k === ']' || k === 'ъ')) { e.preventDefault(); g3Turn(k === '[' || k === 'х' ? -1 : 1); return; }
+  if (KEYS[k]) { e.preventDefault(); if (!e.repeat) { held.add(k); if (heroCanAct() && !walk) tryStep(...KEYS[k]); else if (!walk) { const mv = KEYS[k]; pendingAct = () => tryStep(...mv); } } return; }
   if (k === ' ' || k === '.') { e.preventDefault(); wait(); }
 });
 
@@ -6937,11 +6557,13 @@ function tint(src, color) {
   return c;
 }
 // Enemies that have own sprites rendered from a 3D model in Blender (en3d_<id>_<dir> sprite files).
+// World props and NPCs rendered in Blender (prop3d_<id>_back sprite files).
+const MODEL_PROPS = ['tree', 'ore', 'herb', 'grave', 'cottage', 'inn', 'innkeeper', 'merchant'];
 const MODEL_BEASTS = ['boar', 'boss', 'frostboar', 'wolf', 'thornbeast', 'spider', 'arachna', 'snake', 'fungus', 'bat', 'golem', 'ghost', 'blinker', 'frostwisp'];
 const MODEL_ENEMIES = ['skeleton', 'bandit', 'cultist', 'shaman', 'shielder', 'dungeonkeeper', 'chief', 'darklord', 'lich', 'witch', 'firelord', 'colossus', 'dragonknight', 'abysslord', 'archdemon', 'eternalguard', 'astralguard'];
 async function start(data) {
   const names = ['green', 'mountains', 'forest_0', 'road_0_0', 'road_0_1', 'road_0_2', 'house_0', 'house_1', 'hero_back', 'hero_forward', 'hero_left', 'hero_right',
-    'boar', 'grave', 'img_1', 'quest_icon', 'quest_no_acc', 'point_1', 'point_2_quest', 'point_3_e', ...MODEL_ENEMIES.concat(MODEL_BEASTS).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `en3d_${id}_${d}`)), ...Object.keys(CLASSES).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `hero3d_${id}_${d}`)), ...new Set(Object.values(CLASSES).flatMap((c) => c.skills.filter((s) => s.icon).map((s) => s.icon)))];
+    'boar', 'grave', 'img_1', 'quest_icon', 'quest_no_acc', 'point_1', 'point_2_quest', 'point_3_e', ...MODEL_ENEMIES.concat(MODEL_BEASTS).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `en3d_${id}_${d}`)), ...Object.keys(CLASSES).flatMap((id) => ['back', 'forward', 'left', 'right'].map((d) => `hero3d_${id}_${d}`)), ...MODEL_PROPS.map((id) => `prop3d_${id}_back`), ...new Set(Object.values(CLASSES).flatMap((c) => c.skills.filter((s) => s.icon).map((s) => s.icon)))];
   try {
     const imgs = await Promise.all(names.map(loadImg));
     names.forEach((n, i) => { sprites[n] = imgs[i]; iconSrc[n] = `sprites/${n}.png`; });
@@ -6949,8 +6571,11 @@ async function start(data) {
     sprites.en_boss = tint(sprites.en_boar, 'rgba(110,20,40,.5)');
     for (const [id, px] of Object.entries(EXTRA_PIX)) sprites[id] = pixelCanvas(px.rows, px.pal, 32, 2, true);
     sprites.en_frostboar = tint(sprites.en_boar, 'rgba(210,236,255,.62)');
-    sprites.merchant = recolor(sprites.hero_back, { hair: ['#c88a4a', '#a06a32', '#74481e', '#4a2c10'], tunic: ['#7ac06a', '#56a04a', '#3a7a30', '#22501a'], pants: ['#8a6a4a', '#6a4e34', '#4a3422', '#2c1e12'] });
-    for (const [theme, color] of Object.entries(THEME_TINT)) for (const n of ['green', 'mountains', 'forest_0', 'grave']) sprites[`${n}~${theme}`] = tint(sprites[n], color);
+    for (const [theme, color] of Object.entries(THEME_TINT)) for (const n of ['green', 'mountains', 'forest_0', 'grave', 'prop3d_tree_back', 'prop3d_grave_back']) sprites[`${n}~${theme}`] = tint(sprites[n], color);
+    // Map tiles, gathering nodes and NPCs use the Blender props.
+    Object.assign(TILE_SPRITE, { [FO]: 'prop3d_tree_back', [HS]: 'prop3d_cottage_back', [INN]: 'prop3d_inn_back', [GV]: 'prop3d_grave_back' });
+    sprites.node_ore = sprites.prop3d_ore_back; sprites.node_herb = sprites.prop3d_herb_back;
+    sprites.npc_inn = sprites.prop3d_innkeeper_back;
     sprites.en_arachna = pixelCanvas(BEAST_PIX.spider.rows, { a: '#7a2a6a', b: '#2a0a24', c: '#ff7ad0', e: '#ffe04a' }, 32, 2, true);
     for (const [id, p] of Object.entries(BEAST_PIX)) sprites['en_' + id] = pixelCanvas(p.rows, p.pal, 32, 2, true);
     sprites.en_thornbeast = tint(sprites.en_wolf, 'rgba(120,150,60,.5)');
@@ -6968,6 +6593,7 @@ async function start(data) {
       }
     }
     for (const [id, look] of Object.entries(ENEMY_LOOKS)) for (const dir of dirs) sprites[`en_${id}_${dir}`] = recolor(sprites['hero_' + dir], look);
+    sprites.merchant = sprites.prop3d_merchant_back;
     // Enemies with their own model (rendered in Blender, 4 directions) replace the recoloured hero.
     for (const id of MODEL_ENEMIES) for (const dir of dirs) sprites[`en_${id}_${dir}`] = sprites[`en3d_${id}_${dir}`];
     // Beasts too: 4 directions, and the face-on view ('back') is their single sprite for pets, icons and the codex.
@@ -6981,7 +6607,6 @@ async function start(data) {
   importOldSave();
   const restored = migrate(data && data.state);
   $('loading').remove();
-  g3SetMode(OPTS.view3d !== false);
   if (restored) { S = restored; RUN_SEED = S.seed || randomSeed(); if (!S.seed) S.seed = RUN_SEED; setWorld(S.loc); populate(); gearMigrate(); render(); }
   else { S = null; openPanel(Object.keys(roster().chars).length ? 'roster' : 'pick'); }
   requestAnimationFrame(loop);
