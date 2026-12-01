@@ -221,6 +221,9 @@ button.chip { background: none; cursor: pointer; }
 .tal { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: start; border: 1px solid var(--line); padding: 6px 8px; background: var(--well); }
 .tal.on { border-color: var(--khaki-dim); }
 .tal.locked { opacity: .5; }
+.ks-head { margin-top: 6px; font-size: 12px; color: var(--khaki); text-transform: uppercase; letter-spacing: .04em; }
+.tal.ks { border-style: dashed; }
+.tal.ks.on { border-style: solid; border-color: var(--khaki); background: rgba(240,230,140,.06); }
 .specs, .loadout { display: grid; gap: 6px; margin-bottom: 10px; }
 .ico-sm { width: 22px; height: 22px; vertical-align: middle; image-rendering: auto; border-radius: 4px; }
 .tal b { font-size: 13px; }
@@ -2470,6 +2473,64 @@ function schoolTalentSum(sid, kind) { const sc = tree().find((s) => s.id === sid
 // A capstone effect that triggers only when its talent is maxed.
 function schoolCap(sid, kind) { const sc = tree().find((s) => s.id === sid); if (!sc) return 0; for (const [i, t] of sc.talents.entries()) if (t.kind === kind && tRank(sid, i) >= t.max) return t.val; return 0; }
 function talentStat(k) { let v = specFx('stat', null, k); for (const sc of tree()) sc.talents.forEach((t, i) => { if (t.kind === 'stat' && sc.stat === k) v += tRank(sc.id, i) * t.val; }); return v; }
+// ---------- keystone talents: a full school (17 points) unlocks a choice of two that change how the whole school plays ----------
+// Fields are the aspect ones (mult, splash, stun, frost, dot, heal, cost, cd, petPow, petDur) and apply to every skill of the school.
+const KS = (name, text, fx) => ({ name, text, ...fx });
+const KEYSTONES = {
+  mage: {
+    fire:  [KS('Пожарище', 'Огонь перекидывается: 35% урона навыков огня бьёт врагов рядом с целью', { splash: 0.35 }), KS('Перегрев', 'Навыки огня +30% урона, но на 25% дороже', { mult: 1.3, cost: 1.25 })],
+    frost: [KS('Вечная зима', 'Каждый удар холода замораживает цель на ход', { stun: 1, frost: 1 }), KS('Ледяной поток', 'Навыки холода на 30% дешевле и перезаряжаются на ход быстрее', { cost: 0.7, cd: -1 })],
+    mind:  [KS('Тайная перегрузка', 'Навыки разума +25% урона', { mult: 1.25 }), KS('Безмятежность', 'Навыки разума на 25% дешевле и перезаряжаются на 2 хода быстрее', { cost: 0.75, cd: -2 })],
+  },
+  warrior: {
+    arms:  [KS('Рваные раны', 'Удары оружием вызывают кровотечение', { dot: [6, 4] }), KS('Сокрушение', 'Навыки оружия +25% урона', { mult: 1.25 })],
+    fury:  [KS('Кровопийца', '8% урона навыков ярости лечит вас', { heal: 0.08 }), KS('Шквал', 'Удары ярости задевают соседей: 40% урона', { splash: 0.4 })],
+    prot:  [KS('Сотрясение', 'Каждый удар навыков защиты оглушает на ход', { stun: 1 }), KS('Несокрушимый', 'Навыки защиты на 25% дешевле и перезаряжаются на 2 хода быстрее', { cost: 0.75, cd: -2 })],
+  },
+  paladin: {
+    holy:  [KS('Сияние', 'Удары света +15% урона и задевают соседей (30%)', { mult: 1.15, splash: 0.3 }), KS('Благодать', 'Навыки света на 35% дешевле и перезаряжаются на ход быстрее', { cost: 0.65, cd: -1 })],
+    prot:  [KS('Карающий щит', 'Удары навыков защиты оглушают на ход', { stun: 1 }), KS('Стойкость веры', 'Навыки защиты перезаряжаются на 2 хода быстрее, 5% их урона лечит вас', { cd: -2, heal: 0.05 })],
+    ret:   [KS('Приговор', 'Навыки воздаяния +25% урона', { mult: 1.25 }), KS('Свет в клинке', '7% урона воздаяния лечит вас, удары задевают соседей (20%)', { heal: 0.07, splash: 0.2 })],
+  },
+  priest: {
+    holy:  [KS('Источник', 'Навыки света на 40% дешевле', { cost: 0.6 }), KS('Хор', 'Навыки света перезаряжаются на 2 хода быстрее, удары задевают соседей (30%)', { cd: -2, splash: 0.3 })],
+    disc:  [KS('Наказание', 'Удары навыков послушания оглушают на ход', { stun: 1 }), KS('Смирение', 'Навыки послушания на 30% дешевле и перезаряжаются на ход быстрее', { cost: 0.7, cd: -1 })],
+    punish:[KS('Пожирание', 'Кара вызывает кровотечение, 6% урона лечит вас', { dot: [5, 4], heal: 0.06 }), KS('Возмездие', 'Навыки кары +25% урона и задевают соседей (20%)', { mult: 1.25, splash: 0.2 })],
+  },
+  ranger: {
+    marks: [KS('Смертельный выстрел', 'Навыки меткости +30% урона, но на 20% дороже', { mult: 1.3, cost: 1.2 }), KS('Оглушающая стрела', 'Выстрелы меткости оглушают на ход', { stun: 1 })],
+    volley:[KS('Град', 'Залпы +20% урона', { mult: 1.2 }), KS('Лёгкий колчан', 'Залпы на 30% дешевле и перезаряжаются на ход быстрее', { cost: 0.7, cd: -1 })],
+    surv:  [KS('Отравленные наконечники', 'Навыки выживания вызывают кровотечение', { dot: [6, 5] }), KS('Капканщик', 'Навыки выживания оглушают на ход и перезаряжаются на ход быстрее', { stun: 1, cd: -1 })],
+  },
+  robber: {
+    assas: [KS('Яд в крови', 'Навыки убийства вызывают кровотечение', { dot: [7, 4] }), KS('Хладнокровие', 'Навыки убийства +25% урона', { mult: 1.25 })],
+    combat:[KS('Танец клинков', 'Удары боя задевают соседей: 35% урона', { splash: 0.35 }), KS('Кровожадность', '7% урона навыков боя лечит вас', { heal: 0.07 })],
+    subtle:[KS('Из тени', 'Навыки скрытности +35% урона, но перезаряжаются на ход дольше', { mult: 1.35, cd: 1 }), KS('Подножка', 'Удары скрытности оглушают на ход', { stun: 1 })],
+  },
+  druid: {
+    moon:  [KS('Звездопад', 'Удары луны задевают соседей: 30% урона', { splash: 0.3 }), KS('Затмение', 'Навыки луны +20% урона и на 15% дешевле', { mult: 1.2, cost: 0.85 })],
+    grove: [KS('Цветение', 'Навыки рощи на 35% дешевле', { cost: 0.65 }), KS('Колючие лозы', 'Удары рощи оглушают на ход и вызывают кровотечение', { stun: 1, dot: [4, 4] })],
+    wild:  [KS('Рёв зверя', 'Навыки дикости +20% урона, 5% урона лечит вас', { mult: 1.2, heal: 0.05 }), KS('Стая', 'Удары дикости задевают соседей: 35% урона', { splash: 0.35 })],
+  },
+  summoner: {
+    beasts:[KS('Вожак стаи', 'Призванные звери +40% к урону', { petPow: 40 }), KS('Матёрые звери', 'Призванные звери живучее: +60% здоровья', { petDur: 30 })],
+    spirits:[KS('Буря духов', 'Удары духов +20% урона и задевают соседей (25%)', { mult: 1.2, splash: 0.25 }), KS('Неупокоенные', 'Духи +30% к урону и +40% здоровья', { petPow: 30, petDur: 20 })],
+    bond:  [KS('Единая душа', '8% урона навыков связи лечит вас', { heal: 0.08 }), KS('Крепкая связь', 'Навыки связи перезаряжаются на 2 хода быстрее, стражи +50% здоровья', { cd: -2, petDur: 25 })],
+  },
+  necromancer: {
+    curse: [KS('Чумной мор', 'Проклятия вызывают кровотечение', { dot: [6, 5] }), KS('Ужас', 'Проклятия оглушают на ход и стоят на 20% дешевле', { stun: 1, cost: 0.8 })],
+    dark:  [KS('Похищение жизни', '10% урона тьмы лечит вас', { heal: 0.1 }), KS('Сгусток тьмы', 'Навыки тьмы +25% урона и задевают соседей (20%)', { mult: 1.25, splash: 0.2 })],
+    bones: [KS('Костяная армия', 'Слуги +35% к урону и +40% здоровья', { petPow: 35, petDur: 20 }), KS('Осколки костей', 'Удары костей +10% урона и задевают соседей (30%)', { mult: 1.1, splash: 0.3 })],
+  },
+};
+const KS_PTS = 17;   // a full school
+const keystoneOf = (sid) => { const k = (S.hero.keys || {})[sid], list = (KEYSTONES[S.cls] || {})[sid]; return list && k != null && schoolPts(sid) >= KS_PTS ? list[k] : null; };
+function pickKeystone(sid, k) {
+  const list = (KEYSTONES[S.cls] || {})[sid]; if (!list || !list[k] || schoolPts(sid) < KS_PTS) return;
+  if (S.hero.keys && S.hero.keys[sid] != null) { log('Ключевой талант уже выбран: сменить его можно сбросом талантов.'); return; }
+  (S.hero.keys = S.hero.keys || {})[sid] = k;
+  log(`Ключевой талант «${list[k].name}»: ${list[k].text}.`); SFX.play('ach');
+}
 function canRaise(sid, i) {
   const sc = tree().find((s) => s.id === sid);
   return freePts() > 0 && !!sc && tRank(sid, i) < sc.talents[i].max && schoolPts(sid) >= ROW_REQ[i];
@@ -3098,6 +3159,7 @@ function codexRow(it, ref) {
 function skillAspects(sk) {
   if (!S || !sk) return [];
   const out = [];
+  if (sk.school) { const ks = keystoneOf(sk.school); if (ks) out.push({ ...ks, id: 'ks_' + sk.school, r: 1 }); }
   for (const it of Object.values(S.hero.equip)) {
     const d = idef(it), a = ASPECT_BY_ID[d.aspect]; if (!a || a.cls !== S.cls || a.skill !== sk.id) continue;
     const r = aspStrength(d), at = out.findIndex((x) => x.id === a.id);
@@ -3248,6 +3310,9 @@ function dangerText(act, b, uid) {
   if (act === 'delchar') { const m = roster().chars[b.dataset.id]; return m ? `Удалить героя «${m.name}» (${CLASSES[m.cls] ? CLASSES[m.cls].name.toLowerCase() : ''}, ${m.lvl} ур.)?
 Его уровень, вещи и прогресс пропадут безвозвратно. Общий банк останется.` : null; }
   if (!S) return null;
+  if (act === 'keystone') { const k = ((KEYSTONES[S.cls] || {})[b.dataset.s] || [])[Number(b.dataset.k)]; return k ? `Выбрать ключевой талант «${k.name}»?
+${k.text}.
+Сменить его можно только сбросом всех талантов.` : null; }
   const left = (price) => `\nЦена: ${moneyText(price)}. Останется: ${moneyText(Math.max(0, S.money - price))}.`;
   if (act === 'reincarnate') return S.hero.lvl < MAX_LVL ? null : `Реинкарнация вернёт героя на 1 уровень и заберёт ВСЁ снаряжение, сумки, руны, ветку и питомца.\nВзамен: +8% к характеристикам и урону, +2 очка талантов и очки вечности.\nОтменить это нельзя.`;
   if (act === 'reforgepassive') {
@@ -5647,6 +5712,7 @@ function renderInfo() {
   if (sk.gain) parts.push(`+${sk.gain} ${resDef().gen}`);
   const r = skillRange(sk); if (sk.target !== 'self' && r > 1) parts.push(`дальность ${r}`);
   const cd = skillCd(sk); if (cd) parts.push(`перезарядка ${cdText(cd)}`);
+  { const ks = sk.school && keystoneOf(sk.school); if (ks) parts.push(`<span style="color:var(--khaki)">★ ${esc(ks.name)}</span>`); }
   if (sk.school) parts.push(`школа «${schoolName(sk.school)}»`);
   if (S.hero.lvl < sk.lvl) parts.push(`откроется на ${sk.lvl} ур.`);
   const tip = targeting === i ? (sk.target === 'cell' ? ' Выберите клетку на поле.' : ' Выберите врага на поле.') : '';
@@ -6118,6 +6184,16 @@ function renderPanel() {
         html += `<div class="tal${locked ? ' locked' : ''}${r ? ' on' : ''}"><div class="tx"><b>${esc(t.name)}</b> <span class="rk">${r}/${t.max}</span><div class="td">${esc(talentDesc(t, sc.stat))}${locked ? ` Нужно ${ROW_REQ[i]} очков в школе.` : ''}</div></div>`
               + `<button class="btn small" data-act="talent" data-s="${sc.id}" data-i="${i}" aria-label="Вложить очко в «${esc(t.name)}»"${canRaise(sc.id, i) ? '' : ' disabled'}>+</button></div>`;
       });
+      // keystone: a choice of two at a full school
+      { const ks = (KEYSTONES[S.cls] || {})[sc.id], pts = schoolPts(sc.id), chosen = (h.keys || {})[sc.id];
+        if (ks) {
+          html += `<div class="ks-head">Ключевой талант${pts >= KS_PTS ? (chosen != null ? '' : ' · выберите один') : ` · откроется на ${KS_PTS} очках (сейчас ${pts})`}</div>`;
+          ks.forEach((k, ki) => {
+            const on = chosen === ki, off = chosen != null && !on;
+            html += `<div class="tal ks${on ? ' on' : ''}${pts < KS_PTS || off ? ' locked' : ''}"><div class="tx"><b>${on ? '★ ' : ''}${esc(k.name)}</b><div class="td">${esc(k.text)}</div></div>`
+                  + (chosen == null ? `<button class="btn small" data-act="keystone" data-s="${sc.id}" data-k="${ki}"${pts >= KS_PTS ? '' : ' disabled'}>Выбрать</button>` : '<span></span>') + '</div>';
+          });
+        } }
       html += '</section>';
     }
     html += `</div><div class="row-actions"><button class="btn small ghost" data-act="treset"${spentPts() ? '' : ' disabled'}>Сбросить таланты</button></div>`;
@@ -6495,7 +6571,8 @@ function panelAct(b) {
   else if (act === 'spec') { chooseSpec(b.dataset.sp); }
   else if (act === 'mastery') { raiseMastery(b.dataset.k); }
   else if (act === 'loadout') { toggleLoadout(Number(b.dataset.i)); }
-  else if (act === 'treset') { S.hero.talents = {}; clampVit(); log('Таланты сброшены, очки можно распределить заново.'); }
+  else if (act === 'keystone') { pickKeystone(b.dataset.s, Number(b.dataset.k)); }
+  else if (act === 'treset') { S.hero.talents = {}; S.hero.keys = {}; clampVit(); log('Таланты сброшены, очки можно распределить заново.'); }
   else if (act === 'take') { S.quest.state = 'active'; S.quest.kills = 0; qChoices = null; log(`Новое задание: «${curQuest().title}».`); }
   else if (act === 'sidetake') { S.side.state = 'active'; S.side.have = 0; log(`Побочное задание: «${curSide().title}».`); }
   else if (act === 'sideturnin') { const sq = curSide(); if (S.side.have >= sq.need) { S.money += sq.gold; gainXp(sq.xp); S.side = { i: S.side.i + 1, state: 'none', have: 0 }; log(`Побочное задание «${sq.title}» сдано: +${moneyText(sq.gold)}, +${sq.xp} опыта.`); SFX.play('coin'); } }
